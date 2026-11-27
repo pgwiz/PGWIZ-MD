@@ -224,3 +224,13 @@ The following downloaders were audited and flagged as currently non-functional d
   - Parity maintained between `mega-main` (`plugins/list.js`, `plugins/smartmenu.js`) and `mega-light` (`plugins/menu.js`, `plugins/smartmenu.js`).
   - Card menus terminate cleanly with `╰━━━━━━━━━━━━━━⬣` followed by `${botName}` footer.
 
+
+---
+
+### 🗄️ Remote MongoDB Log & Lifecycle Telemetry (`lib/mongoLogger.js`):
+* **Activation**: Enabled automatically on the server whenever `MONGO_URL` (or `MONGODB_URI`, `MONGO_URI`, `MONGODB_URL`) is set in environment variables (disable via `MONGO_LOGS=false`).
+* **Storage**: Batched writes to MongoDB collection `bot_logs` with a 3-day TTL index (`MONGO_LOG_TTL_SECONDS`, default `259200`s) to keep Atlas M0 free tier usage bounded, plus credential and ANSI color redaction.
+* **Captured Streams**:
+  - `lib/print.js` (`printLog`) captures all info/connection/success/warning/error events even when console `VERBOSE_LOGS` is off.
+  - `index_raw.js` forwards `console.*`, suppressed `unhandledRejection` events, Baileys Pino `'info'`/`'error'` logs (`BAILEYS_MONGO_LOG_LEVEL`), and per-cycle forensic timing (`cycle_version_fetch`, `cycle_auth_loaded`, `ws_raw_open`, `ws_raw_close` RFC-6455 close code/reason, `wa_open`, `wa_close`).
+* **API**: Authenticated `GET /api/logs` endpoint in `lib/server.js`.

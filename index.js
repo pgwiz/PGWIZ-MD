@@ -155,10 +155,31 @@ const shouldSuppress = (args) => {
     return false;
 };
 
+const mongoLogger = require('./lib/mongoLogger');
+try {
+    let baileysVer = 'unknown';
+    try { baileysVer = require('@whiskeysockets/baileys/package.json').version; } catch {}
+    mongoLogger.telemetry('boot', {
+        nodeVersion: process.version,
+        platform: process.platform,
+        arch: process.arch,
+        baileysVersion: baileysVer,
+        port: process.env.PORT || 5000,
+        koyebService: process.env.KOYEB_SERVICE_NAME || process.env.KOYEB_APP_NAME || null,
+        hasSessionIdEnv: Boolean(process.env.SESSION_ID),
+        hasMongoUrl: mongoLogger.isEnabled(),
+        verboseLogs: process.env.VERBOSE_LOGS === 'true' || process.env.DEBUG === 'true',
+        tz: process.env.TZ || process.env.TIMEZONE || 'Africa/Nairobi'
+    });
+} catch {}
+
 const isVerbose = process.env.VERBOSE_LOGS === 'true' || process.env.LOG_LEVEL === 'verbose' || process.env.DEBUG === 'true';
 
 console.log = (...args) => {
     if (shouldSuppress(args)) return;
+    if (!mongoLogger._skipConsoleCapture) {
+        mongoLogger.log('info', 'console.log', args);
+    }
     if (!isVerbose) {
         const str = args.map(a => typeof a === 'string' ? a : (a?.message || '')).join(' ');
         const isCritical = str.includes('❌') ||
@@ -175,6 +196,9 @@ console.log = (...args) => {
 
 console.info = (...args) => {
     if (shouldSuppress(args)) return;
+    if (!mongoLogger._skipConsoleCapture) {
+        mongoLogger.log('info', 'console.info', args);
+    }
     if (!isVerbose) return;
     originalConsoleLog.apply(console, args);
 };
@@ -186,15 +210,22 @@ console.error = (...args) => {
             typeof arg === 'string' && arg.toLowerCase().includes('bad mac')
         );
         if (badMacFound) {
+            mongoLogger.log('warn', 'signal', 'Suppressed Bad MAC decrypt error');
             autoSessionClear();
         }
         return;
+    }
+    if (!mongoLogger._skipConsoleCapture) {
+        mongoLogger.log('error', 'console.error', args);
     }
     originalConsoleError.apply(console, args);
 };
 
 console.warn = (...args) => {
     if (shouldSuppress(args)) return;
+    if (!mongoLogger._skipConsoleCapture) {
+        mongoLogger.log('warn', 'console.warn', args);
+    }
     if (!isVerbose) {
         const str = args.map(a => typeof a === 'string' ? a : (a?.message || '')).join(' ');
         const isCritical = str.includes('critical') || str.includes('CRITICAL') || str.includes('OOM') || str.includes('CONFLICT');
@@ -276,13 +307,16 @@ setInterval(() => {
     }
 }, 60_000);
 
-setInterval(() => {
+setInterval(async () => {
     const used = process.memoryUsage().rss / 1024 / 1024;
     if (used > 450) {
         printLog('warning', `RAM critical (${used.toFixed(1)}MB > 450MB). Performing graceful restart to prevent hosting OOM kill...`);
         if (store && typeof store.writeToFile === 'function') {
             try { store.writeToFile(); } catch {}
         }
+        try {
+            await Promise.race([mongoLogger.flush(100), new Promise(r => setTimeout(r, 1500))]);
+        } catch {}
         process.exit(1);
     } else if (used > 350) {
         if (global.gc) global.gc();
@@ -463,14 +497,40 @@ if (!server.listening) {
 }
 
 async function startPgwizDev() {
+    const cycleId = (global.connectionCycle = (global.connectionCycle || 0) + 1);
+    const cycleStart = Date.now();
+    let wsOpenAt = null;
+    let openAt = null;
+    let lastFrameAt = Date.now();
+    let rawWsCloseCode = null;
+    let rawWsCloseReason = null;
+
     try {
-        let { version, isLatest } = await fetchLatestBaileysVersion();
+        mongoLogger.telemetry('cycle_start', { cycleId });
+        const fetchStart = Date.now();
+        let versionRes = await fetchLatestBaileysVersion();
+        let { version, isLatest } = versionRes;
+        mongoLogger.telemetry('cycle_version_fetch', {
+            cycleId,
+            fetchMs: Date.now() - fetchStart,
+            version,
+            isLatest,
+            fetchError: versionRes?.error?.message || null
+        });
 
         ensureSessionDirectory();
         await delay(1000);
 
+        const authStart = Date.now();
         const { useSQLiteAuthState } = require('./lib/sqliteAuthState');
         const { state, saveCreds } = await useSQLiteAuthState();
+        mongoLogger.telemetry('cycle_auth_loaded', {
+            cycleId,
+            authMs: Date.now() - authStart,
+            hasMe: Boolean(state.creds?.me?.id),
+            hasLid: Boolean(state.creds?.me?.lid),
+            registered: Boolean(state.creds?.registered)
+        });
         // Create retry counter cache and placeholder resend cache with 1h TTL
         const msgRetryCounterCache = new NodeCache({ stdTTL: 3600, checkperiod: 120, useClones: false });
         const placeholderResendCache = new NodeCache({ stdTTL: 3600, checkperiod: 120, useClones: false });
@@ -488,10 +548,14 @@ async function startPgwizDev() {
         const isAlwaysOnline = await isAlwaysOnlineEnabled();
         const shouldMarkOnline = !isGhostActive && isAlwaysOnline;
 
+        const baileysLogger = mongoLogger.isEnabled()
+            ? pino({ level: process.env.BAILEYS_MONGO_LOG_LEVEL || 'info' }, mongoLogger.createBaileysPinoStream())
+            : pino({ level: 'silent' }, nullStream);
+
         let pgwizSocket;
         pgwizSocket = makeWASocket({
             version,
-            logger: pino({ level: 'silent' }, nullStream), // Silent logger with null stream
+            logger: baileysLogger,
             printQRInTerminal: !pairingCode,
             browser: Browsers.ubuntu('Chrome'), // Better for Linux/PM2 servers
             auth: {
@@ -518,6 +582,67 @@ async function startPgwizDev() {
             connectTimeoutMs: 60000,
             keepAliveIntervalMs: 30000, // Standard 30s interval: gives 35s deadman window, preventing false 408 disconnects
         });
+
+        // Forensic raw WebSocket lifecycle hooks (captures exact RFC-6455 close code/reason before Baileys remaps to 428)
+        try {
+            if (pgwizSocket?.ws) {
+                const wsRef = pgwizSocket.ws;
+                mongoLogger.telemetry('socket_created', {
+                    cycleId,
+                    sinceCycleStartMs: Date.now() - cycleStart,
+                    hasIsOpenProp: typeof wsRef.isOpen === 'boolean',
+                    hasReadyStateProp: wsRef.readyState !== undefined,
+                    hasWrappedSocket: Boolean(wsRef.socket)
+                });
+                const onWsOpen = () => {
+                    wsOpenAt = Date.now();
+                    mongoLogger.telemetry('ws_raw_open', {
+                        cycleId,
+                        wsOpenMs: wsOpenAt - cycleStart,
+                        hasIsOpen: Boolean(wsRef.isOpen),
+                        hasReadyState: wsRef.readyState !== undefined,
+                        wrappedReadyState: wsRef.socket?.readyState ?? null
+                    });
+                };
+                const onWsClose = (code, reason) => {
+                    rawWsCloseCode = code ?? null;
+                    rawWsCloseReason = Buffer.isBuffer(reason) ? reason.toString('utf8') : (reason ? String(reason) : null);
+                    mongoLogger.telemetry('ws_raw_close', {
+                        cycleId,
+                        code: rawWsCloseCode,
+                        reason: rawWsCloseReason,
+                        sinceCycleStartMs: Date.now() - cycleStart,
+                        sinceWsOpenMs: wsOpenAt ? (Date.now() - wsOpenAt) : null,
+                        lastFrameAgoMs: Date.now() - lastFrameAt
+                    });
+                };
+                const onWsError = (err) => {
+                    mongoLogger.telemetry('ws_raw_error', {
+                        cycleId,
+                        message: err?.message || String(err),
+                        code: err?.code || null,
+                        sinceCycleStartMs: Date.now() - cycleStart
+                    });
+                };
+                if (typeof wsRef.prependListener === 'function') {
+                    wsRef.prependListener('close', onWsClose);
+                    wsRef.prependListener('error', onWsError);
+                } else if (typeof wsRef.on === 'function') {
+                    wsRef.on('close', onWsClose);
+                    wsRef.on('error', onWsError);
+                }
+                if (typeof wsRef.on === 'function') {
+                    wsRef.on('open', onWsOpen);
+                    wsRef.on('message', () => { lastFrameAt = Date.now(); });
+                    wsRef.on('unexpected-response', (_req, res) => {
+                        mongoLogger.telemetry('ws_unexpected_response', {
+                            cycleId,
+                            statusCode: res?.statusCode || null
+                        });
+                    });
+                }
+            }
+        } catch {}
 
         // Apply Custom Baileys Monkey-Patch Enhancement Layer (Status Shield, Newsletters, Interactive Buttons, Presence)
         patchBaileysSocket(pgwizSocket, { store, settings });
@@ -835,13 +960,25 @@ async function startPgwizDev() {
 
             if (connection === 'connecting') {
                 printLog('connection', 'Connecting to WhatsApp...');
+                mongoLogger.telemetry('wa_connecting', {
+                    cycleId,
+                    sinceCycleStartMs: Date.now() - cycleStart
+                });
             }
 
 
 
             if (connection == "open") {
-                global.botConnectedTime = Date.now(); // Track connection time for old message filtering
+                openAt = Date.now();
+                global.botConnectedTime = openAt; // Track connection time for old message filtering
                 printLog('success', 'Bot connected successfully!');
+                mongoLogger.telemetry('wa_open', {
+                    cycleId,
+                    sinceCycleStartMs: openAt - cycleStart,
+                    sinceWsOpenMs: wsOpenAt ? (openAt - wsOpenAt) : null,
+                    botJid: pgwizSocket.user?.id || null,
+                    botLid: pgwizSocket.user?.lid || null
+                });
                 const { startAutoBio } = require('./plugins/a-setbio');
                 startAutoBio(pgwizSocket);
                 try {
@@ -974,6 +1111,18 @@ async function startPgwizDev() {
                 const errorMsg = String(lastDisconnect?.error?.message || '').toLowerCase();
 
                 printLog('error', `Connection closed - Status: ${statusCode || 'unknown'} (${lastDisconnect?.error?.message || 'Unknown'})`);
+                mongoLogger.telemetry('wa_close', {
+                    cycleId,
+                    statusCode: statusCode || null,
+                    errorMsg: lastDisconnect?.error?.message || 'Unknown',
+                    totalCycleMs: Date.now() - cycleStart,
+                    sinceWsOpenMs: wsOpenAt ? (Date.now() - wsOpenAt) : null,
+                    openDurationMs: openAt ? (Date.now() - openAt) : null,
+                    rawWsCloseCode,
+                    rawWsCloseReason,
+                    lastFrameAgoMs: Date.now() - lastFrameAt,
+                    rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024)
+                });
 
                 const isConflict = statusCode === 440 || errorMsg.includes('conflict');
 
@@ -1240,9 +1389,18 @@ process.on('unhandledRejection', (err) => {
     if (!err) return;
     const msg = String(err?.message || '');
     const code = err?.output?.statusCode;
-    if (code === 408 || msg.includes('Timed Out') || msg.includes('Request Time-out')) return;
-    if (code === 428 || msg.includes('Connection Closed') || msg.includes('rate-overlimit')) return;
-    if (err?.data?.stack?.includes('sendPassiveIq') || err?.stack?.includes('sendPassiveIq')) return;
+    if (code === 408 || msg.includes('Timed Out') || msg.includes('Request Time-out')) {
+        mongoLogger.log('warn', 'unhandledRejection', `Suppressed 408 rejection: ${msg}`);
+        return;
+    }
+    if (code === 428 || msg.includes('Connection Closed') || msg.includes('rate-overlimit')) {
+        mongoLogger.log('warn', 'unhandledRejection', `Suppressed 428/rate rejection: ${msg}`);
+        return;
+    }
+    if (err?.data?.stack?.includes('sendPassiveIq') || err?.stack?.includes('sendPassiveIq')) {
+        mongoLogger.log('warn', 'unhandledRejection', `Suppressed sendPassiveIq rejection: ${msg}`);
+        return;
+    }
     printLog('error', `Unhandled Rejection: ${err?.message || err}`);
     if (err?.stack) console.error(err.stack);
 });

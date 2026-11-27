@@ -2,6 +2,16 @@
 
 All notable changes to the PGWIZ-MD multi-device WhatsApp bot project are documented in this file.
 
+## [5.3.1] - 2026-11-27
+
+### Added & Enhanced
+- **Remote MongoDB Log Telemetry & Lifecycle Forensics (`lib/mongoLogger.js`)**:
+  - Automatically streams all structured logs (`printLog`, `console.*`, `unhandledRejection`, Baileys Pino `info`/`error` events, and per-cycle WebSocket/connection timing telemetry) to MongoDB collection `bot_logs` whenever `MONGO_URL` is configured on the server (`MONGO_LOGS=false` to disable).
+  - Implemented non-blocking batched flushing (`3s` interval / 25-entry threshold, capped ring buffer, 3-day MongoDB TTL auto-expiry via `MONGO_LOG_TTL_SECONDS`, and credential/ANSI redaction).
+  - Added forensic WebSocket close-code (`ws_raw_close`) and connection phase latency telemetry (`cycle_version_fetch`, `cycle_auth_loaded`, `ws_raw_open`, `wa_open`, `wa_close`) in `index_raw.js` / `index.js`.
+  - Added authenticated `GET /api/logs` endpoint in `lib/server.js` for querying remote or recent ring-buffer logs.
+  - Guarded `mongoose.connect` and added shutdown log flush in `lib/lightweight_store.js`.
+
 ## [5.3.0] - 2026-10-17
 
 ### Changed & Streamlined
