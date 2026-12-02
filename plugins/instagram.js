@@ -77,6 +77,14 @@ async function fetchFromSnapSave(url) {
         const isImage = text.includes('photo') || text.includes('image') || /\.(jpg|jpeg|png|webp)(\?|$)/i.test(href);
         items.push({ url: href, type: isImage ? 'image' : 'video' });
     });
+    if (items.length === 0) {
+        for (const m of decoded.matchAll(/href=\\?["'](https?:[^"'\\]+)\\?["']/g)) {
+            const href = m[1];
+            if (!href || href.includes('snapsave.app') || seen.has(href)) continue;
+            seen.add(href);
+            items.push({ url: href, type: /\.(jpg|jpeg|png|webp)(\?|$)/i.test(href) ? 'image' : 'unknown' });
+        }
+    }
     return items;
 }
 
@@ -146,31 +154,50 @@ module.exports = {
             }
 
             const toSend = mediaList.slice(0, 5);
+            let sentCount = 0;
+            let lastErr = null;
             for (let i = 0; i < toSend.length; i++) {
                 const item = toSend[i];
-                const caption = i === 0 ? '📸 *Instagram Media*\n\n> *MEGA-MD*' : '';
-                const res = await axios.get(item.url, {
-                    responseType: 'arraybuffer',
-                    timeout: 45000,
-                    maxContentLength: 60 * 1024 * 1024,
-                    headers: { 'User-Agent': UA }
-                });
-                const ct = String(res.headers?.['content-type'] || '').toLowerCase();
-                const isImage = item.type === 'image' || ct.startsWith('image/');
-                if (isImage) {
-                    await sock.sendMessage(chatId, {
-                        image: Buffer.from(res.data),
-                        caption,
-                        ...channelInfo
-                    }, { quoted: message });
-                } else {
-                    await sock.sendMessage(chatId, {
-                        video: Buffer.from(res.data),
-                        mimetype: 'video/mp4',
-                        caption,
-                        ...channelInfo
-                    }, { quoted: message });
+                const caption = sentCount === 0 ? '📸 *Instagram Media*\n\n> *MEGA-MD*' : '';
+                try {
+                    const res = await axios.get(item.url, {
+                        responseType: 'arraybuffer',
+                        timeout: 45000,
+                        maxContentLength: 60 * 1024 * 1024,
+                        headers: { 'User-Agent': UA }
+                    });
+                    const buf = Buffer.from(res.data);
+                    const ct = String(res.headers?.['content-type'] || '').toLowerCase();
+                    const isMagicImage = (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff)
+                        || (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47)
+                        || (buf.slice(0, 4).toString('ascii') === 'RIFF' && buf.slice(8, 12).toString('ascii') === 'WEBP');
+                    const isMagicVideo = buf.slice(4, 8).toString('ascii') === 'ftyp';
+                    if (!isMagicImage && !isMagicVideo && !ct.startsWith('image/') && !ct.startsWith('video/') && !ct.includes('octet-stream')) {
+                        continue;
+                    }
+                    const isImage = isMagicVideo ? false : (isMagicImage || item.type === 'image' || ct.startsWith('image/'));
+                    if (isImage) {
+                        await sock.sendMessage(chatId, {
+                            image: buf,
+                            caption,
+                            ...channelInfo
+                        }, { quoted: message });
+                    } else {
+                        await sock.sendMessage(chatId, {
+                            video: buf,
+                            mimetype: 'video/mp4',
+                            caption,
+                            ...channelInfo
+                        }, { quoted: message });
+                    }
+                    sentCount++;
+                } catch (itemErr) {
+                    lastErr = itemErr;
                 }
+            }
+
+            if (sentCount === 0) {
+                throw lastErr || new Error('Could not download media bytes');
             }
 
             await sock.sendMessage(chatId, { react: { text: '✅', key: message.key } }).catch(() => {});
