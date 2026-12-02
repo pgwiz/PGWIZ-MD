@@ -496,7 +496,39 @@ if (!server.listening) {
     });
 }
 
+let botStartInProgress = false;
+let socketGeneration = 0;
+let reconnectTimer = null;
+let reconnectAttempts = 0;
+
+function scheduleReconnect(delayMs, reason = 'reconnect') {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+    const waitMs = Math.max(1000, Number(delayMs) || 5000);
+    printLog('connection', `Scheduling ${reason} in ${(waitMs / 1000).toFixed(1)}s...`);
+    reconnectTimer = setTimeout(() => {
+        reconnectTimer = null;
+        startPgwizDev();
+    }, waitMs);
+    if (typeof reconnectTimer.unref === 'function') {
+        reconnectTimer.unref();
+    }
+}
+
 async function startPgwizDev() {
+    if (botStartInProgress) {
+        printLog('warning', 'startPgwizDev skipped: startup already in progress');
+        return null;
+    }
+    botStartInProgress = true;
+    const myGeneration = ++socketGeneration;
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+
     const cycleId = (global.connectionCycle = (global.connectionCycle || 0) + 1);
     const cycleStart = Date.now();
     let wsOpenAt = null;
@@ -651,10 +683,11 @@ async function startPgwizDev() {
         global.botInstance = pgwizSocket;
 
         
+        const isWsOpen = (ws) => Boolean(ws && (ws.isOpen === true || ws.readyState === 1 || ws.socket?.readyState === 1));
         const originalSendNode = pgwizSocket.sendNode;
         pgwizSocket.sendNode = async function (node) {
             if (node && node.tag === 'presence') {
-                if (!this.ws || this.ws.readyState !== 1) return;
+                if (!isWsOpen(this.ws)) return;
                 try {
                     const ghostMode = await store.getSetting('global', 'stealthMode');
                     if (ghostMode && ghostMode.enabled) return;
@@ -685,7 +718,7 @@ async function startPgwizDev() {
         const originalSendReadReceipt = pgwizSocket.sendReadReceipt;
 
         pgwizSocket.sendPresenceUpdate = async function (...args) {
-            if (!this.ws || this.ws.readyState !== 1) return;
+            if (!isWsOpen(this.ws)) return;
             const [presenceType, jid] = args;
             const ghostMode = await getGhostModeCached();
             if (ghostMode && ghostMode.enabled) return;
@@ -969,6 +1002,7 @@ async function startPgwizDev() {
 
 
             if (connection == "open") {
+                reconnectAttempts = 0;
                 openAt = Date.now();
                 global.botConnectedTime = openAt; // Track connection time for old message filtering
                 printLog('success', 'Bot connected successfully!');
@@ -1079,6 +1113,11 @@ async function startPgwizDev() {
             }
 
             if (connection === 'close') {
+                if (myGeneration !== socketGeneration) {
+                    printLog('warning', `Ignoring stale close event from generation ${myGeneration} (current: ${socketGeneration})`);
+                    return;
+                }
+
                 try {
                     if (typeof pgwizSocket?.stopKeepAlive === 'function') {
                         pgwizSocket.stopKeepAlive();
@@ -1103,7 +1142,13 @@ async function startPgwizDev() {
                     }
                     if (pgwizSocket?.ws) {
                         pgwizSocket.ws.removeAllListeners?.();
-                        pgwizSocket.ws.close?.();
+                        if (typeof pgwizSocket.ws.terminate === 'function') {
+                            pgwizSocket.ws.terminate();
+                        } else if (typeof pgwizSocket.ws.socket?.terminate === 'function') {
+                            pgwizSocket.ws.socket.terminate();
+                        } else {
+                            pgwizSocket.ws.close?.();
+                        }
                     }
                 } catch {}
 
@@ -1131,8 +1176,7 @@ async function startPgwizDev() {
                     console.log(chalk.red('   Another bot instance is currently connected with this SESSION_ID.'));
                     console.log(chalk.red('   Waiting 15 seconds for conflicting instance to release before reconnecting...'));
                     printLog('connection', 'Waiting 15 seconds for conflicting instance to release before reconnecting...');
-                    await delay(15000);
-                    startPgwizDev();
+                    scheduleReconnect(15000, 'conflict recovery');
                     return;
                 }
 
@@ -1149,14 +1193,14 @@ async function startPgwizDev() {
                         const initialized = await initializeSession();
                         if (!initialized) {
                             printLog('warning', 'Session initialization delayed. Retrying in 15s...');
-                            await delay(15000);
+                            scheduleReconnect(15000, 'SESSION_ID re-init retry');
+                            return;
                         }
-                        startPgwizDev();
+                        scheduleReconnect(2000, 'SESSION_ID re-init');
                         return;
                     } else {
                         printLog('connection', 'Restarting for fresh pairing in 5s...');
-                        await delay(5000);
-                        startPgwizDev();
+                        scheduleReconnect(5000, 'fresh pairing');
                         return;
                     }
                 }
@@ -1171,22 +1215,28 @@ async function startPgwizDev() {
                     if (process.env.SESSION_ID) {
                         await initializeSession();
                     }
-                    await delay(3000);
-                    startPgwizDev();
+                    scheduleReconnect(3000, 'key auto-repair');
                     return;
                 }
 
                 if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
                     printLog('connection', 'WhatsApp requested restart (515). Reconnecting in 2 seconds...');
-                    await delay(2000);
-                    startPgwizDev();
+                    scheduleReconnect(2000, 'WhatsApp restart (515)');
                     return;
                 }
 
-                const waitTime = 5000;
-                printLog('connection', `Reconnecting in ${waitTime/1000} seconds...`);
-                await delay(waitTime);
-                startPgwizDev();
+                // 500 Stream Errored (ack) / transient stream errors: keep session intact and reconnect cleanly
+                if (statusCode === 500 || errorMsg.includes('stream errored')) {
+                    printLog('warning', `Transient stream error (${statusCode || 'stream'}). Preserving session and reconnecting...`);
+                    scheduleReconnect(3000, `stream error (${statusCode || 'ack'})`);
+                    return;
+                }
+
+                reconnectAttempts++;
+                const waitTime = statusCode === 405
+                    ? Math.min(60000, 5000 * Math.pow(2, Math.min(reconnectAttempts - 1, 4)))
+                    : Math.min(30000, 5000 * Math.min(reconnectAttempts, 4));
+                scheduleReconnect(waitTime, statusCode ? `status ${statusCode} reconnect (attempt ${reconnectAttempts})` : `reconnect (attempt ${reconnectAttempts})`);
             }
         });
 
@@ -1211,8 +1261,11 @@ async function startPgwizDev() {
             rl = null;
         }
 
-        await delay(5000);
-        startPgwizDev();
+        reconnectAttempts++;
+        const waitTime = Math.min(30000, 5000 * Math.min(reconnectAttempts, 4));
+        scheduleReconnect(waitTime, `startup error recovery (attempt ${reconnectAttempts})`);
+    } finally {
+        botStartInProgress = false;
     }
 }
 

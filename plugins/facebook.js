@@ -1,112 +1,164 @@
-const settings = require('../settings');
-// Lazy-loaded: const axios = require('axios');
+const axios = require('axios');
+const cheerio = require('cheerio');
 
-const AXIOS_DEFAULTS = {
-  timeout: 30000,
-  headers: {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-    'Accept': 'application/json, text/plain, */*'
-  }
-};
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
+
+function decodeSnapSave(script) {
+    const m = String(script).match(/\}\("([^"]+)",(\d+),"([^"]+)",(\d+),(\d+),(\d+)\)\)/);
+    if (!m) return null;
+    const [, h, , n, tStr, eStr] = m;
+    const t = parseInt(tStr, 10);
+    const e = parseInt(eStr, 10);
+    const alphabet = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ+/';
+    const baseConvert = (d, fromBase, toBase) => {
+        const src = alphabet.slice(0, fromBase);
+        const dst = alphabet.slice(0, toBase);
+        let dec = 0;
+        const rev = d.split('').reverse();
+        for (let i = 0; i < rev.length; i++) {
+            const idx = src.indexOf(rev[i]);
+            if (idx !== -1) dec += idx * Math.pow(fromBase, i);
+        }
+        if (dec === 0) return '0';
+        let out = '';
+        while (dec > 0) {
+            out = dst[dec % toBase] + out;
+            dec = Math.floor(dec / toBase);
+        }
+        return out;
+    };
+    let out = '';
+    for (let i = 0; i < h.length; i++) {
+        let s = '';
+        while (i < h.length && h[i] !== n[e]) {
+            s += h[i];
+            i++;
+        }
+        for (let j = 0; j < n.length; j++) {
+            s = s.split(n[j]).join(String(j));
+        }
+        const code = parseInt(baseConvert(s, e, 10), 10) - t;
+        if (!Number.isNaN(code)) out += String.fromCharCode(code);
+    }
+    try {
+        return decodeURIComponent(escape(out));
+    } catch {
+        return out;
+    }
+}
+
+async function fetchFromSnapSave(url) {
+    const res = await axios.post(
+        'https://snapsave.app/action.php?lang=en',
+        new URLSearchParams({ url }),
+        {
+            timeout: 15000,
+            headers: {
+                'User-Agent': UA,
+                Referer: 'https://snapsave.app/',
+                Origin: 'https://snapsave.app',
+                'Content-Type': 'application/x-www-form-urlencoded'
+            }
+        }
+    );
+    const decoded = decodeSnapSave(res.data);
+    if (!decoded) return null;
+    const urls = [...decoded.matchAll(/href=\\?"(https?:[^"\\]+)\\?"/g)]
+        .map(m => m[1])
+        .filter(u => !u.includes('snapsave.app'));
+    if (urls.length === 0) return null;
+    return { videoUrl: urls[0], quality: 'HD' };
+}
+
+async function fetchFromGetMyFB(url) {
+    const res = await axios.post(
+        'https://getmyfb.com/process',
+        new URLSearchParams({ id: url, locale: 'en' }),
+        {
+            timeout: 15000,
+            headers: {
+                'User-Agent': UA,
+                Referer: 'https://getmyfb.com/',
+                Origin: 'https://getmyfb.com',
+                'HX-Request': 'true',
+                'Content-Type': 'application/x-www-form-urlencoded'
+            }
+        }
+    );
+    const $ = cheerio.load(res.data);
+    const links = $('a[href]')
+        .map((_, el) => $(el).attr('href'))
+        .get()
+        .filter(href => href && href.startsWith('http') && !href.includes('play.google.com') && !href.includes('getmyfb.com'));
+    if (links.length === 0) return null;
+    return { videoUrl: links[0], quality: 'HD' };
+}
 
 module.exports = {
-  command: 'facebook',
-  aliases: ['fb', 'fbdl', 'fbvideo'],
-  category: 'download',
-  description: 'Download Facebook videos (fast SD/lowest stream)',
-  usage: '.fb <facebook video link>',
+    command: 'facebook',
+    aliases: ['fb', 'fbdl', 'fbvideo'],
+    category: 'download',
+    description: 'Download Facebook videos',
+    usage: '.fb <facebook_url>',
 
-  async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
-    const chatId = context.chatId || message.key.remoteJid;
-    let url = args[0];
+    async handler(sock, message, args, context = {}) {
+        const chatId = context.chatId || message.key.remoteJid;
+        const channelInfo = context.channelInfo || {};
+        const url = args.join(' ').trim();
 
-    if (!url) {
-      const quoted = message.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-      const quotedText = quoted?.conversation || quoted?.extendedTextMessage?.text;
-      if (quotedText) {
-        const match = quotedText.match(/https?:\/\/[^\s]+/);
-        if (match) url = match[0];
-      }
-    }
-
-    if (!url || !/facebook\.com|fb\.watch/i.test(url)) {
-      return await sock.sendMessage(chatId, {
-        text: '📘 *Facebook Video Downloader*\n\n📌 Please provide a valid Facebook video link.\n\n*Usage:* `.fb https://fb.watch/xxxxxx/`'
-      }, { quoted: message });
-    }
-
-    await sock.sendMessage(chatId, {
-      react: { text: '⏳', key: message.key }
-    });
-
-    let videoUrl = null;
-    let resolution = 'Standard (SD)';
-
-    // Engine 1: Gifted Tech FB Downloader
-    try {
-      const apiUrl = `https://api.giftedtech.web.id/api/download/facebook?apikey=gifted&url=${encodeURIComponent(url)}`;
-      const res = await axios.get(apiUrl, AXIOS_DEFAULTS);
-      const data = res?.data?.result;
-      if (data) {
-        videoUrl = data.sd || data.hd || data.url || (Array.isArray(data) ? data[0]?.url : null);
-        if (data.sd) resolution = 'SD (Fast)';
-      }
-    } catch (_) {}
-
-    // Engine 2: GuruAPI FB Downloader
-    if (!videoUrl) {
-      try {
-        const apiUrl = `https://api.guruapi.tech/fb/v1/fbdl?url=${encodeURIComponent(url)}`;
-        const res = await axios.get(apiUrl, AXIOS_DEFAULTS);
-        const data = res?.data;
-        if (data?.result?.sd || data?.result?.hd) {
-          videoUrl = data.result.sd || data.result.hd;
-          resolution = data.result.sd ? 'SD (Fast)' : 'HD';
+        if (!url) {
+            return await sock.sendMessage(chatId, {
+                text: '📘 *Facebook Video Downloader*\n\nUsage: `.fb <Facebook URL>`\nExample: `.fb https://www.facebook.com/watch/?v=123456`',
+                ...channelInfo
+            }, { quoted: message });
         }
-      } catch (_) {}
-    }
 
-    // Engine 3: GTech fallback
-    if (!videoUrl) {
-      try {
-        const apiUrl = `https://gtech-api-xtp1.onrender.com/api/download/fb?url=${encodeURIComponent(url)}&apikey=APIKEY`;
-        const res = await axios.get(apiUrl, AXIOS_DEFAULTS);
-        const videos = res?.data?.data?.data;
-        if (Array.isArray(videos) && videos.length) {
-          // Sort ascending to get lowest / SD first for fast delivery
-          const sorted = videos.sort((a, b) => (parseInt(a.resolution) || 0) - (parseInt(b.resolution) || 0));
-          const selected = sorted[0];
-          videoUrl = selected.url.startsWith('http') ? selected.url : `https://gtech-api-xtp1.onrender.com${selected.url}`;
-          resolution = selected.resolution || 'SD';
+        if (!/(facebook\.com|fb\.watch|fb\.com)/i.test(url)) {
+            return await sock.sendMessage(chatId, {
+                text: '❌ Please provide a valid Facebook video or reel URL.',
+                ...channelInfo
+            }, { quoted: message });
         }
-      } catch (_) {}
+
+        try {
+            await sock.sendMessage(chatId, { react: { text: '⏳', key: message.key } }).catch(() => {});
+
+            let result = null;
+            for (const fetcher of [fetchFromSnapSave, fetchFromGetMyFB]) {
+                try {
+                    result = await fetcher(url);
+                    if (result?.videoUrl) break;
+                } catch {}
+            }
+
+            if (!result?.videoUrl) {
+                return await sock.sendMessage(chatId, {
+                    text: '❌ Could not extract video from that Facebook link. Make sure the post is public.',
+                    ...channelInfo
+                }, { quoted: message });
+            }
+
+            const videoRes = await axios.get(result.videoUrl, {
+                responseType: 'arraybuffer',
+                timeout: 45000,
+                maxContentLength: 60 * 1024 * 1024,
+                headers: { 'User-Agent': UA }
+            });
+
+            await sock.sendMessage(chatId, {
+                video: Buffer.from(videoRes.data),
+                mimetype: 'video/mp4',
+                caption: '📘 *Facebook Video*\n\n> *MEGA-MD*',
+                ...channelInfo
+            }, { quoted: message });
+
+            await sock.sendMessage(chatId, { react: { text: '✅', key: message.key } }).catch(() => {});
+        } catch (err) {
+            console.error('Facebook downloader error:', err?.message || err);
+            await sock.sendMessage(chatId, {
+                text: `❌ Failed to download Facebook video: ${err?.message || 'Service unavailable'}`,
+                ...channelInfo
+            }, { quoted: message });
+        }
     }
-
-    if (!videoUrl) {
-      return await sock.sendMessage(chatId, {
-        text: '❌ *Failed to download Facebook video.* The video may be private or unavailable.'
-      }, { quoted: message });
-    }
-
-    try {
-      const caption = `📘 *Facebook Downloader*\n🎞 *Quality:* ${resolution}\n\n> *_Downloaded by ${settings.botName || 'PGWIZ-MD'}*_`;
-
-      await sock.sendMessage(chatId, {
-        video: { url: videoUrl },
-        mimetype: 'video/mp4',
-        caption
-      }, { quoted: message });
-
-      await sock.sendMessage(chatId, {
-        react: { text: '✅', key: message.key }
-      });
-
-    } catch (sendErr) {
-      console.error('Facebook send error:', sendErr);
-      await sock.sendMessage(chatId, {
-        text: `❌ Error sending video: ${sendErr.message || 'Media stream error'}`
-      }, { quoted: message });
-    }
-  }
 };

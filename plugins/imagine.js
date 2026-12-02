@@ -2,7 +2,7 @@
 
 module.exports = {
   command: 'imagine',
-  aliases: ['aiimage', 'draw', 'genimage', 'dalle', 'flux'],
+  aliases: ['imagen', 'imagine2', 'aiimage', 'draw', 'genimage', 'dalle', 'flux'],
   category: 'ai',
   description: 'Generate a high-resolution AI image using Pollinations/Flux',
   usage: '.imagine <prompt>',
@@ -25,38 +25,42 @@ module.exports = {
     try {
       const seed = Math.floor(Math.random() * 1000000);
       const encodedPrompt = encodeURIComponent(imagePrompt);
-      const pollinationsUrl = `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&seed=${seed}&nologo=true`;
+      const providers = [
+        {
+          name: 'Pollinations Flux',
+          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&seed=${seed}&nologo=true`,
+          timeout: 40000
+        },
+        {
+          name: 'Pollinations Turbo',
+          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&seed=${seed}&model=turbo&nologo=true`,
+          timeout: 30000
+        },
+        {
+          name: 'Pollinations Mirror',
+          url: `https://pollinations.ai/p/${encodedPrompt}?width=768&height=768&seed=${seed}&nologo=true`,
+          timeout: 30000
+        }
+      ];
 
       let imageBuffer = null;
 
-      try {
-        const response = await axios.get(pollinationsUrl, {
-          responseType: 'arraybuffer',
-          timeout: 40000,
-          headers: {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
-          }
-        });
-        if (response.status === 200 && response.data?.length > 1000) {
-          imageBuffer = Buffer.from(response.data);
-        }
-      } catch (pollError) {
-        console.warn('Pollinations primary failed, attempting fallback...', pollError?.message);
-      }
-
-      // Secondary fallback if primary buffer failed
-      if (!imageBuffer) {
+      for (const provider of providers) {
         try {
-          const fallbackUrl = `https://pollinations.ai/p/${encodedPrompt}?width=800&height=800&seed=${seed}`;
-          const response = await axios.get(fallbackUrl, {
+          const response = await axios.get(provider.url, {
             responseType: 'arraybuffer',
-            timeout: 30000
+            timeout: provider.timeout,
+            headers: {
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+            }
           });
-          if (response.status === 200 && response.data?.length > 1000) {
+          const ct = String(response.headers?.['content-type'] || '').toLowerCase();
+          if (response.status === 200 && ct.startsWith('image/') && response.data?.length > 1000) {
             imageBuffer = Buffer.from(response.data);
+            break;
           }
-        } catch (fErr) {
-          console.error('Fallback image provider error:', fErr?.message);
+        } catch (pollError) {
+          console.warn(`${provider.name} failed:`, pollError?.message);
         }
       }
 

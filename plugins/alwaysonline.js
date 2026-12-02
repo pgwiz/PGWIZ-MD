@@ -26,17 +26,19 @@ async function isAlwaysOnlineEnabled() {
     return isEn;
 }
 
+const isWsOpen = (ws) => Boolean(ws && (ws.isOpen === true || ws.readyState === 1 || ws.socket?.readyState === 1));
+
 // Gentle keepalive heartbeat (WhatsApp companion presence keepalive pulse without flooding)
 function startAlwaysOnlineLoop(sock) {
     stopAlwaysOnlineLoop();
-    if (!sock || !sock.ws || sock.ws.readyState !== 1) return;
+    if (!sock || !isWsOpen(sock.ws)) return;
 
     // Send initial presence if socket is open
     sendOnlinePresence(sock);
 
     // Refresh every 90 seconds (safe interval that keeps presence active without rate limits or socket desync)
     global.alwaysOnlineInterval = setInterval(async () => {
-        if (!sock || !sock.ws || sock.ws.readyState !== 1) {
+        if (!sock || !isWsOpen(sock.ws)) {
             stopAlwaysOnlineLoop();
             return;
         }
@@ -59,13 +61,13 @@ function stopAlwaysOnlineLoop(sock = null, forceOffline = false) {
         clearInterval(global.alwaysOnlineInterval);
         global.alwaysOnlineInterval = null;
     }
-    if (forceOffline && sock && sock.ws && sock.ws.readyState === 1) {
+    if (forceOffline && sock && isWsOpen(sock.ws)) {
         sendOfflinePresence(sock);
     }
 }
 
 async function sendOnlinePresence(sock) {
-    if (!sock || !sock.ws || sock.ws.readyState !== 1) return;
+    if (!sock || !isWsOpen(sock.ws)) return;
     try {
         const ghostMode = await store.getSetting('global', 'stealthMode');
         if (ghostMode && ghostMode.enabled) return;
@@ -75,7 +77,7 @@ async function sendOnlinePresence(sock) {
 }
 
 async function sendOfflinePresence(sock) {
-    if (!sock || !sock.ws || sock.ws.readyState !== 1) return;
+    if (!sock || !isWsOpen(sock.ws)) return;
     try {
         await sock.sendPresenceUpdate('unavailable').catch(() => {});
     } catch {}

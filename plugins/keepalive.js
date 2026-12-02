@@ -12,7 +12,7 @@ module.exports = {
         const action = args[0] ? args[0].toLowerCase().trim() : '';
 
         try {
-            const isWsOpen = sock && sock.ws && sock.ws.readyState === 1;
+            const isWsOpen = Boolean(sock && sock.ws && (sock.ws.isOpen === true || sock.ws.readyState === 1 || sock.ws.socket?.readyState === 1));
             const hasTimer = !!sock?._keepAliveTimer;
 
             if (action === 'ping') {
@@ -33,7 +33,8 @@ module.exports = {
                             type: 'get',
                             xmlns: 'w:p',
                             to: 's.whatsapp.net'
-                        }
+                        },
+                        content: [{ tag: 'ping', attrs: {} }]
                     });
                     const latency = Date.now() - startTime;
                     return await sock.sendMessage(chatId, {
