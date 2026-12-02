@@ -97,37 +97,62 @@ async function queryAI(prompt, model = 'gemini', history = []) {
     }
   }
 
-  // 4. Primary High-Reliability Free Provider: Pollinations AI
+  // 4. Primary High-Reliability Free Provider: Pollinations AI (OpenAI-compatible POST + plain GET fallback)
   const pollinationsModelMap = {
-    gemini: 'gemini',
+    gemini: 'openai',
     gpt: 'openai',
     openai: 'openai',
-    deepseek: 'deepseek',
-    claude: 'claude-hybrid',
+    deepseek: 'openai-fast',
+    claude: 'openai',
     copilot: 'openai',
-    ai: 'deepseek'
+    ai: 'openai'
   };
 
-  const chosenPolliModel = pollinationsModelMap[model] || 'deepseek';
+  const chosenPolliModel = pollinationsModelMap[model] || 'openai';
+  const systemText = 'You are a helpful, smart, concise WhatsApp AI assistant. Use clean WhatsApp formatting (bold with *, monospace code blocks with ```).';
 
   try {
-    const systemPrompt = encodeURIComponent('You are a helpful, smart, concise WhatsApp AI assistant. Use clean WhatsApp formatting (bold with *, monospace code blocks with ```).');
-    const userPrompt = encodeURIComponent(prompt);
-    const polliUrl = `https://text.pollinations.ai/${userPrompt}?model=${chosenPolliModel}&system=${systemPrompt}`;
+    const messages = [
+      { role: 'system', content: systemText },
+      ...history.map(h => ({ role: h.role === 'assistant' ? 'assistant' : 'user', content: h.content })),
+      { role: 'user', content: prompt }
+    ];
+    const polliRes = await axios.post(
+      'https://text.pollinations.ai/openai',
+      { model: chosenPolliModel, messages },
+      {
+        timeout: 25000,
+        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Content-Type': 'application/json' }
+      }
+    );
 
-    const polliRes = await axios.get(polliUrl, {
-      timeout: 25000,
-      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
-    });
-
-    if (polliRes.data && typeof polliRes.data === 'string' && polliRes.data.trim().length > 0) {
+    const chatText = polliRes.data?.choices?.[0]?.message?.content;
+    if (chatText && typeof chatText === 'string' && chatText.trim().length > 0) {
       return {
-        text: polliRes.data.trim(),
+        text: chatText.trim(),
         provider: `Pollinations (${chosenPolliModel.toUpperCase()})`
       };
     }
   } catch (e) {
-    console.warn('Pollinations AI failed, trying secondary fallbacks:', e.message);
+    console.warn('Pollinations OpenAI POST failed, trying plain GET:', e.message);
+  }
+
+  try {
+    const systemPrompt = encodeURIComponent(systemText);
+    const userPrompt = encodeURIComponent(prompt);
+    const polliUrl = `https://text.pollinations.ai/${userPrompt}?system=${systemPrompt}`;
+    const polliRes = await axios.get(polliUrl, {
+      timeout: 25000,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' }
+    });
+    if (polliRes.data && typeof polliRes.data === 'string' && polliRes.data.trim().length > 0) {
+      return {
+        text: polliRes.data.trim(),
+        provider: 'Pollinations AI'
+      };
+    }
+  } catch (e) {
+    console.warn('Pollinations plain GET failed, trying secondary fallbacks:', e.message);
   }
 
   // 5. Secondary Free Fallbacks (ZellAPI, Vreden, GiftedTech, RyzenDesu)

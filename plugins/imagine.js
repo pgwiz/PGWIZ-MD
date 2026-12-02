@@ -27,18 +27,18 @@ module.exports = {
       const encodedPrompt = encodeURIComponent(imagePrompt);
       const providers = [
         {
-          name: 'Pollinations Flux',
-          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&seed=${seed}&nologo=true`,
+          name: 'Pollinations Gen',
+          url: `https://gen.pollinations.ai/image/${encodedPrompt}?width=1024&height=1024&seed=${seed}&nologo=true`,
           timeout: 40000
         },
         {
-          name: 'Pollinations Turbo',
-          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&seed=${seed}&model=turbo&nologo=true`,
-          timeout: 30000
+          name: 'Pollinations ZImage',
+          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=1024&height=1024&seed=${seed}&nologo=true&model=zimage`,
+          timeout: 40000
         },
         {
-          name: 'Pollinations Mirror',
-          url: `https://pollinations.ai/p/${encodedPrompt}?width=768&height=768&seed=${seed}&nologo=true`,
+          name: 'Pollinations Flux',
+          url: `https://image.pollinations.ai/prompt/${encodedPrompt}?width=768&height=768&seed=${seed}&nologo=true`,
           timeout: 30000
         }
       ];
