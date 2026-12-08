@@ -203,14 +203,24 @@ console.info = (...args) => {
     originalConsoleLog.apply(console, args);
 };
 
+let suppressedBadMacCount = 0;
+let lastBadMacWarnAt = 0;
+
 console.error = (...args) => {
     if (shouldSuppress(args)) {
-        // Auto-repair on Bad MAC errors
+        // Auto-repair on Bad MAC errors (throttled telemetry to prevent log floods)
         const badMacFound = args.some(arg =>
             typeof arg === 'string' && arg.toLowerCase().includes('bad mac')
         );
         if (badMacFound) {
-            mongoLogger.log('warn', 'signal', 'Suppressed Bad MAC decrypt error');
+            suppressedBadMacCount++;
+            const now = Date.now();
+            if (now - lastBadMacWarnAt >= 60000) {
+                const count = suppressedBadMacCount;
+                suppressedBadMacCount = 0;
+                lastBadMacWarnAt = now;
+                mongoLogger.log('warn', 'signal', `Suppressed Bad MAC decrypt error (${count}x)`);
+            }
             autoSessionClear();
         }
         return;
@@ -253,11 +263,22 @@ const axios = require('axios');
 const PhoneNumber = require('awesome-phonenumber');
 const { imageToWebp, videoToWebp, writeExifImg, writeExifVid } = require('./lib/exif');
 const { smsg, isUrl, generateMessageTag, getBuffer, getSizeMedia, fetch, await, sleep, reSize } = require('./lib/myfunc');
+// Patch upstream Baileys sendMessageAck bug (`errorCode !== 0` is true when errorCode is undefined,
+// which attaches invalid `type="text"|"media"` to `<ack class="message"/>` and triggers `500 Stream Errored (ack)`)
+try {
+    const baileysRecvPath = require.resolve('@whiskeysockets/baileys/lib/Socket/messages-recv.js');
+    const recvSrc = fs.readFileSync(baileysRecvPath, 'utf8');
+    if (recvSrc.includes('|| errorCode !== 0)) {')) {
+        fs.writeFileSync(baileysRecvPath, recvSrc.replace('|| errorCode !== 0)) {', '|| Boolean(errorCode))) {'), 'utf8');
+    }
+} catch {}
+
 const {
     default: makeWASocket,
     useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     generateForwardMessageContent,
     prepareWAMessageMedia,
     generateWAMessageFromContent,
@@ -501,6 +522,55 @@ let socketGeneration = 0;
 let reconnectTimer = null;
 let reconnectAttempts = 0;
 
+const MIN_SAFE_WA_VERSION = [2, 3000, 1057620564];
+let cachedWaVersion = [...MIN_SAFE_WA_VERSION];
+const sharedMsgRetryCounterCache = new NodeCache({ stdTTL: 86400, checkperiod: 300, useClones: false });
+const sharedPlaceholderResendCache = new NodeCache({ stdTTL: 86400, checkperiod: 300, useClones: false });
+const poisonCiphertextCache = new NodeCache({ stdTTL: 86400, checkperiod: 300, useClones: false });
+
+function isAtLeastWaVersion(candidate, baseline) {
+    if (!Array.isArray(candidate) || candidate.length < 3) return false;
+    if (!Array.isArray(baseline) || baseline.length < 3) return true;
+    for (let i = 0; i < 3; i++) {
+        const a = Number(candidate[i]) || 0;
+        const b = Number(baseline[i]) || 0;
+        if (a > b) return true;
+        if (a < b) return false;
+    }
+    return true;
+}
+
+async function resolveWaWebVersion() {
+    let primaryErr = null;
+    try {
+        const res = await fetchLatestBaileysVersion();
+        if (res?.isLatest && Array.isArray(res.version) && isAtLeastWaVersion(res.version, cachedWaVersion)) {
+            cachedWaVersion = res.version;
+            return { version: res.version, isLatest: true, source: 'baileys', error: null };
+        }
+        primaryErr = res?.error;
+    } catch (e) {
+        primaryErr = e;
+    }
+
+    if (typeof fetchLatestWaWebVersion === 'function') {
+        try {
+            const waRes = await fetchLatestWaWebVersion({});
+            if (waRes?.isLatest && Array.isArray(waRes.version) && isAtLeastWaVersion(waRes.version, cachedWaVersion)) {
+                cachedWaVersion = waRes.version;
+                return { version: waRes.version, isLatest: true, source: 'wa-web', error: null };
+            }
+        } catch {}
+    }
+
+    return {
+        version: cachedWaVersion,
+        isLatest: false,
+        source: 'cached-floor',
+        error: primaryErr
+    };
+}
+
 function scheduleReconnect(delayMs, reason = 'reconnect') {
     if (reconnectTimer) {
         clearTimeout(reconnectTimer);
@@ -540,13 +610,14 @@ async function startPgwizDev() {
     try {
         mongoLogger.telemetry('cycle_start', { cycleId });
         const fetchStart = Date.now();
-        let versionRes = await fetchLatestBaileysVersion();
-        let { version, isLatest } = versionRes;
+        const versionRes = await resolveWaWebVersion();
+        const { version, isLatest } = versionRes;
         mongoLogger.telemetry('cycle_version_fetch', {
             cycleId,
             fetchMs: Date.now() - fetchStart,
             version,
             isLatest,
+            source: versionRes.source,
             fetchError: versionRes?.error?.message || null
         });
 
@@ -561,11 +632,12 @@ async function startPgwizDev() {
             authMs: Date.now() - authStart,
             hasMe: Boolean(state.creds?.me?.id),
             hasLid: Boolean(state.creds?.me?.lid),
-            registered: Boolean(state.creds?.registered)
+            registered: Boolean(state.creds?.registered),
+            nextPreKeyId: state.creds?.nextPreKeyId || null
         });
-        // Create retry counter cache and placeholder resend cache with 1h TTL
-        const msgRetryCounterCache = new NodeCache({ stdTTL: 3600, checkperiod: 120, useClones: false });
-        const placeholderResendCache = new NodeCache({ stdTTL: 3600, checkperiod: 120, useClones: false });
+        // Reuse persistent module-level retry & placeholder caches so retry limits survive reconnects
+        const msgRetryCounterCache = sharedMsgRetryCounterCache;
+        const placeholderResendCache = sharedPlaceholderResendCache;
 
         const hasRegisteredCreds = state.creds && state.creds.registered !== undefined;
         printLog('info', `Credentials loaded. Registered: ${state.creds?.registered || false}`);
@@ -598,8 +670,8 @@ async function startPgwizDev() {
             generateHighQualityLinkPreview: true,
             syncFullHistory: false,
             shouldSyncHistoryMessage: () => false, // STRICT REQUIREMENT: Keep exactly as it is
-            retryRequestDelayMs: 250,
-            maxMsgRetryCount: 5,
+            retryRequestDelayMs: 150,
+            maxMsgRetryCount: 3,
             fireInitQueries: true,
             enableAutoSessionRecreation: true,
             getMessage: async (key) => pgwizSocket?.getMessage ? pgwizSocket.getMessage(key) : undefined,
@@ -748,9 +820,14 @@ async function startPgwizDev() {
 
         if (originalSendReceipt) {
             pgwizSocket.sendReceipt = async function (...args) {
+                const [jid, participant, messageIds, type] = args;
                 const ghostMode = await getGhostModeCached();
                 if (ghostMode && ghostMode.enabled) {
-                    return;
+                    if (type === 'read' || type === 'read-self' || type === 'played') {
+                        return;
+                    }
+                    // Preserve mandatory delivery receipts as 'inactive' so WhatsApp dequeues offline messages
+                    return originalSendReceipt.call(this, jid, participant, messageIds, type || 'inactive');
                 }
                 return originalSendReceipt.apply(this, args);
             };
@@ -768,15 +845,13 @@ async function startPgwizDev() {
 
         const originalQuery = pgwizSocket.query;
         pgwizSocket.query = async function (node, ...args) {
-            const isReceiptNode = node && (node.tag === 'receipt' || (node.attrs && (node.attrs.type === 'read' || node.attrs.type === 'read-self')));
-            const ghostMode = isReceiptNode ? await getGhostModeCached() : null;
-            if (ghostMode && ghostMode.enabled) {
-                if (node && node.tag === 'receipt') {
-                    return;
-                }
-                if (node && node.attrs && (node.attrs.type === 'read' || node.attrs.type === 'read-self')) {
-                    return;
-                }
+            const isReadReceiptNode = node && (
+                (node.tag === 'receipt' && (node.attrs?.type === 'read' || node.attrs?.type === 'read-self' || node.attrs?.type === 'played')) ||
+                (node.attrs && (node.attrs.type === 'read' || node.attrs.type === 'read-self'))
+            );
+            const ghostMode = isReadReceiptNode ? await getGhostModeCached() : null;
+            if (ghostMode && ghostMode.enabled && isReadReceiptNode) {
+                return;
             }
 
             const isPassiveOrPing = node && (
@@ -819,6 +894,18 @@ async function startPgwizDev() {
             try {
                 // Only process real-time messages, ignore history/append
                 if (chatUpdate.type !== 'notify' && chatUpdate.type !== 'append') return;
+
+                // Dequeue permanently undecryptable offline poison messages after 3 failed retry cycles
+                for (const m of (chatUpdate.messages || [])) {
+                    if (m?.messageStubType === proto.WebMessageInfo.StubType.CIPHERTEXT && m?.key?.id && m?.key?.remoteJid) {
+                        const failKey = `${m.key.remoteJid}:${m.key.id}`;
+                        const fails = (poisonCiphertextCache.get(failKey) || 0) + 1;
+                        poisonCiphertextCache.set(failKey, fails);
+                        if (fails >= 3 && typeof pgwizSocket.sendReceipt === 'function') {
+                            pgwizSocket.sendReceipt(m.key.remoteJid, m.key.participant, [m.key.id], 'inactive').catch(() => {});
+                        }
+                    }
+                }
 
                 // Process any status updates in the batch immediately (never drop batch/burst statuses)
                 const statusMessages = (chatUpdate.messages || []).filter(m => m?.key?.remoteJid === 'status@broadcast');
