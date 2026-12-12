@@ -411,109 +411,26 @@ setInterval(() => {
 }, 60000).unref();
 
 // Rich Status Event History & LID Discovery
-const statusStats = {
-    totalReceived: 0,
-    totalViewed: 0,
-    totalReacted: 0,
-    totalErrors: 0,
-    startTime: Date.now()
-};
-
-const distinctLids = new Map(); // participant -> { id, isLid, pushName, firstSeen, lastSeen, count, lastMsgId }
-const recentStatusHistory = []; // array of last 100 status items (newest at index 0)
-const MAX_HISTORY_ITEMS = 100;
 
 // In-memory cache of recent status messages per participant/number
 const recentStatusCache = new Map();
 
+// Cache recent status keys so the owner's .autostatus dev probe can
+// target a real status. (Stats/history telemetry collection removed.)
 function trackStatusEvent(msg, key, options = {}) {
     if (!key || !key.id) return null;
-    const isFromMe = !!(key.fromMe || msg?.fromMe || options.isFromMe);
     let participant = key.participant;
     if (!participant || participant === 'status@broadcast') {
-        if (isFromMe) {
-            participant = global.botInstance?.user?.id ? global.botInstance.user.id.replace(/:\d+@/, '@') : 'bot@s.whatsapp.net';
-        } else {
-            participant = key.remoteJid || 'unknown@broadcast';
-        }
+        participant = key.remoteJid || 'unknown@broadcast';
     }
-
-    statusStats.totalReceived++;
-
-    const isLid = participant.includes('@lid');
-    const pushName = msg?.pushName || (isFromMe ? 'Myself (Bot)' : null);
-    const now = Date.now();
-
-    // Update distinct participant record
-    const existing = distinctLids.get(participant) || {
-        id: participant,
-        isLid,
-        pushName: pushName,
-        firstSeen: new Date(now).toISOString(),
-        lastSeen: new Date(now).toISOString(),
-        count: 0,
-        lastMsgId: key.id
-    };
-    existing.count++;
-    existing.lastSeen = new Date(now).toISOString();
-    existing.lastMsgId = key.id;
-    if (pushName && !existing.pushName) existing.pushName = pushName;
-    distinctLids.set(participant, existing);
-
-    // Also index by phone number if present
     const num = participant.split('@')[0];
-    if (num) {
-        recentStatusCache.set(num, key);
-    }
+    if (num) recentStatusCache.set(num, key);
     recentStatusCache.set(participant, key);
     if (recentStatusCache.size > 500) {
         const firstKey = recentStatusCache.keys().next().value;
         recentStatusCache.delete(firstKey);
     }
-
-    // Extract message preview
-    let msgType = 'unknown';
-    let textPreview = '';
-    if (msg?.message) {
-        const typeKey = Object.keys(msg.message)[0];
-        msgType = typeKey;
-        if (typeKey === 'imageMessage') {
-            textPreview = msg.message.imageMessage?.caption || '[Image Status]';
-        } else if (typeKey === 'videoMessage') {
-            textPreview = msg.message.videoMessage?.caption || '[Video Status]';
-        } else if (typeKey === 'extendedTextMessage') {
-            textPreview = msg.message.extendedTextMessage?.text || '[Text Status]';
-        } else if (typeKey === 'audioMessage') {
-            textPreview = '[Audio/Voice Note Status]';
-        } else {
-            textPreview = `[${typeKey}]`;
-        }
-    }
-
-    const historyItem = {
-        id: key.id,
-        sender: participant,
-        isLid,
-        fromMe: isFromMe,
-        pushName,
-        type: msgType,
-        preview: (textPreview || '').substring(0, 120),
-        receivedAt: new Date(now).toISOString(),
-        timestampMs: now,
-        messageTimestamp: msg?.messageTimestamp ? Number(msg.messageTimestamp) : Math.floor(now / 1000),
-        viewStatus: options.viewStatus || 'pending',
-        reactStatus: options.reactStatus || 'pending',
-        strategyUsed: options.strategyUsed || null,
-        emojiUsed: options.emojiUsed || null,
-        error: options.error || null
-    };
-
-    recentStatusHistory.unshift(historyItem);
-    if (recentStatusHistory.length > MAX_HISTORY_ITEMS) {
-        recentStatusHistory.pop();
-    }
-
-    return historyItem;
+    return null;
 }
 
 function cacheRecentStatus(key) {
@@ -918,20 +835,11 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
     clearPendingStub(msgId);
 
     try {
-        const historyEntry = trackStatusEvent(msg, key, {
-            isFromMe: false,
-            viewStatus: 'pending',
-            reactStatus: 'pending'
-        });
-        if (historyEntry && viaFallback) historyEntry.note = 'reacted via ciphertext fallback';
+        trackStatusEvent(msg, key);
 
         const senderNum = (key.participant || '').split('@')[0];
         if (senderNum && ignoreList.includes(senderNum)) {
             reactedStatusKeys.add(msgId);
-            if (historyEntry) {
-                historyEntry.viewStatus = 'ignored';
-                historyEntry.reactStatus = 'ignored';
-            }
             return;
         }
 
@@ -954,16 +862,11 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
             Promise.resolve()
                 .then(() => sock.readMessages([key]))
                 .then(() => {
-                    statusStats.totalViewed++;
-                    if (historyEntry) historyEntry.viewStatus = 'viewed';
                     if (debug) console.log(`[AUTOSTATUS] 👀 Viewed status ${key.id} from ${key.participant || 'contact'} (after ${(viewDelayMs / 1000).toFixed(1)}s)`);
                 })
                 .catch(err => {
-                    if (historyEntry) historyEntry.viewStatus = 'failed';
                     console.error(`[AUTOSTATUS] ❌ Failed to view status ${key.id}:`, err.message);
                 });
-        } else if (historyEntry) {
-            historyEntry.viewStatus = 'disabled';
         }
 
         // Step 2: Humanized React Delay (combined total 3.5s - 8.0s)
@@ -974,10 +877,6 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
 
             const strat = Number(config.strategy) || 1;
             const emoji = getStatusEmoji(config);
-            if (historyEntry) {
-                historyEntry.strategyUsed = strat;
-                historyEntry.emojiUsed = emoji;
-            }
             let success = await reactToStatus(sock, key, emoji, strat);
             if (!success) {
                 _prewarmedAuthors.delete(key.participant);
@@ -987,17 +886,12 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
             }
             if (success) {
                 reactedStatusKeys.add(msgId);
-                statusStats.totalReacted++;
-                if (historyEntry) historyEntry.reactStatus = 'reacted';
                 const totalDelaySec = (((config.view ? viewDelayMs : 0) + actualReactDelay) / 1000).toFixed(1);
                 if (debug) console.log(`[AUTOSTATUS] ✅ Reacted ${key.id}${viaFallback ? ' (fallback)' : ''} with ${emoji} (after ${totalDelaySec}s)`);
             } else {
-                statusStats.totalErrors++;
-                if (historyEntry) historyEntry.reactStatus = 'failed';
             }
         } else {
             reactedStatusKeys.add(msgId);
-            if (historyEntry) historyEntry.reactStatus = 'disabled';
         }
     } finally {
         inFlightStatusKeys.delete(msgId);
@@ -1069,7 +963,7 @@ async function handleStatusUpdate(sock, status) {
 
             if (skipReason) {
                 if (skipReason === 'own' || skipReason === 'own-lid') {
-                    trackStatusEvent(msg, key, { isFromMe: true, viewStatus: 'own status (skipped)', reactStatus: 'own status (skipped)' });
+                    trackStatusEvent(msg, key);
                 }
                 if (debug) console.log(`[AUTOSTATUS] ⏭️ Skip ${key.id} (${skipReason})`);
                 continue;
@@ -1533,72 +1427,6 @@ module.exports = {
         }
     },
 
-    async getStatusDebugInfo() {
-        try {
-            const config = await readConfig();
-            const ignoreList = await getCachedIgnoreList();
-            const sock = global.botInstance;
-            const uptimeSec = Math.floor(process.uptime());
-
-            const distinctList = Array.from(distinctLids.values()).sort((a, b) => new Date(b.lastSeen) - new Date(a.lastSeen));
-            const lidCount = distinctList.filter(d => d.isLid).length;
-            const phoneCount = distinctList.filter(d => !d.isLid).length;
-
-            const botJid = sock?.user?.id ? sock.user.id.replace(/:\d+@/, '@') : null;
-            const botLid = sock?.user?.lid ? sock.user.lid.replace(/:\d+@/, '@') : null;
-
-            return {
-                success: true,
-                timestamp: new Date().toISOString(),
-                server: {
-                    uptimeSeconds: uptimeSec,
-                    uptimeFormatted: `${Math.floor(uptimeSec / 3600)}h ${Math.floor((uptimeSec % 3600) / 60)}m ${uptimeSec % 60}s`,
-                    nodeVersion: process.version,
-                    platform: process.platform,
-                    memory: {
-                        rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
-                        heapUsedMb: Math.round(process.memoryUsage().heapUsed / (1024 * 1024))
-                    }
-                },
-                bot: {
-                    connected: !!(sock && sock.user),
-                    id: botJid,
-                    lid: botLid,
-                    name: sock?.user?.name || settings.botName || 'PGWIZ-MD'
-                },
-                autostatus: {
-                    view: config.view,
-                    react: config.react,
-                    reaction: config.reaction,
-                    emojis: config.emojis,
-                    effectiveEmojiSample: getStatusEmoji(config),
-                    strategy: config.strategy,
-                    strategyName: STRATEGY_DESCRIPTIONS[config.strategy] || 'Unknown Strategy',
-                    ignoreList,
-                    storageType: HAS_DB ? 'Database' : 'Local File'
-                },
-                statistics: {
-                    totalReceived: statusStats.totalReceived,
-                    totalViewed: statusStats.totalViewed,
-                    totalReacted: statusStats.totalReacted,
-                    totalErrors: statusStats.totalErrors,
-                    distinctSenders: distinctList.length,
-                    distinctLidsCount: lidCount,
-                    distinctPhoneCount: phoneCount
-                },
-                distinctLids: distinctList,
-                recentStatuses: recentStatusHistory.slice(0, 50),
-                strategies: STRATEGY_DESCRIPTIONS,
-                defaultEmojis: STRATEGY_DEFAULT_EMOJIS
-            };
-        } catch (e) {
-            return {
-                success: false,
-                error: e.message,
-                timestamp: new Date().toISOString()
-            };
-        }
-    },
 
     handleStatusUpdate,
     isAutoStatusEnabled,
@@ -1612,9 +1440,6 @@ module.exports = {
     parseEmojiList,
     STRATEGY_DESCRIPTIONS,
     STRATEGY_DEFAULT_EMOJIS,
-    statusStats,
-    distinctLids,
-    recentStatusHistory,
     recentStatusCache,
     cacheRecentStatus
 };
