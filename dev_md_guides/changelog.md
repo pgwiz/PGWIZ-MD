@@ -1,5 +1,17 @@
 # Changelog (dev_md_guides)
 
+## muse/local-session-test — 2026-12-12
+
+Local live-session test (user-supplied SESSION_ID, transient, wiped after):
+connected locally via bot SaveCreds path + customBaileys decorateSocket,
+sent plain-text "hi" to self PN JID — SUCCESS first try, twice (incl.
+fresh creds-only store, immediate send on open, no device prewarm).
+Session itself is healthy; Koyeb failure is persisted-store/build state,
+not the pairing. Own devices enumerated: PN 0/44/56 (bot device excluded).
+- lib/customBaileys.js: encryption recovery now max 2 stages (second
+  re-enumerates devices + resets again for stale-store resurrection) and
+  logs per-device failure causes with digits masked.
+
 ## muse/regression-self-send — 2026-12-12
 
 Regression hunt: connection-message "All encryptions failed" after re-pair.
