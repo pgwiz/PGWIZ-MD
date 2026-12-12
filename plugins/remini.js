@@ -1,99 +1,71 @@
-// Lazy-loaded: const axios = require('axios');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
-const { uploadImage } = require('../lib/uploadImage');
+const { downloadQuotedImage } = require('../lib/localImage');
+const { HTTP_TIMEOUT_LONG } = require('../lib/apiUtils');
 
-async function getQuotedOrOwnImageUrl(sock, message) {
-  const quoted = message.message?.extendedTextMessage?.contextInfo?.quotedMessage;
-  if (quoted?.imageMessage) {
-    const stream = await downloadContentFromMessage(quoted.imageMessage, 'image');
-    const chunks = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    const buffer = Buffer.concat(chunks);
-    return await uploadImage(buffer);
-  }
-  if (message.message?.imageMessage) {
-    const stream = await downloadContentFromMessage(message.message.imageMessage, 'image');
-    const chunks = [];
-    for await (const chunk of stream) chunks.push(chunk);
-    const buffer = Buffer.concat(chunks);
-    return await uploadImage(buffer);
-  }
-  return null;
-}
-
-// Helper function to validate URL
-function isValidUrl(string) {
-  try {
-    new URL(string);
-    return true;
-  } catch (_) {
-    return false;
-  }
-}
-
+// Local enhancement with sharp (upscale + normalize + sharpen); the
+// previous princetechn Remini backend is dead (connection closed). This is
+// a conventional enhance, not AI super-resolution.
 module.exports = {
   command: 'remini',
   aliases: ['enhance', 'upscale'],
   category: 'tools',
-  description: 'Enhance an image using Remini AI',
+  description: 'Enhance an image (local upscale + sharpen)',
   usage: '.remini <image_url> or reply to an image with .remini',
+
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
 
     try {
-      let imageUrl = null;
+      let buffer = null;
+      const urlArg = (args || []).join(' ').trim();
 
-      if (args.length > 0) {
-        const url = args.join(' ');
-        if (isValidUrl(url)) {
-          imageUrl = url;
-        } else {
+      if (urlArg) {
+        let parsed;
+        try {
+          parsed = new URL(urlArg);
+          if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('bad protocol');
+        } catch {
           return sock.sendMessage(chatId, {
             text: '❌ Invalid URL provided.\n\nUsage: `.remini https://example.com/image.jpg`'
           }, { quoted: message });
         }
+        const axios = require('axios');
+        const res = await axios.get(urlArg, {
+          responseType: 'arraybuffer',
+          timeout: HTTP_TIMEOUT_LONG,
+          maxContentLength: 20 * 1024 * 1024,
+          headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        buffer = Buffer.from(res.data);
       } else {
-        imageUrl = await getQuotedOrOwnImageUrl(sock, message);
-        if (!imageUrl) {
+        buffer = await downloadQuotedImage(message);
+        if (!buffer) {
           return sock.sendMessage(chatId, {
-            text: '📸 *Remini AI Enhancement Command*\n\nUsage:\n• `.remini <image_url>`\n• Reply to an image with `.remini`\n• Send image with `.remini`\n\nExample: `.remini https://example.com/image.jpg`'
+            text: '📸 *Image Enhancement Command*\n\nUsage:\n• `.remini <image_url>`\n• Reply to an image with `.remini`\n• Send image with `.remini`\n\nExample: `.remini https://example.com/image.jpg`'
           }, { quoted: message });
         }
       }
 
-      const apiUrl = `https://api.princetechn.com/api/tools/remini?apikey=prince_tech_api_azfsbshfb&url=${encodeURIComponent(imageUrl)}`;
-      const response = await axios.get(apiUrl, {
-        timeout: 60000,
-        headers: { 'User-Agent': 'Mozilla/5.0' }
-      });
+      const sharp = require('sharp');
+      const metadata = await sharp(buffer).metadata();
+      const targetWidth = Math.min((metadata.width || 512) * 2, 2048);
+      const enhanced = await sharp(buffer)
+        .rotate()
+        .resize({ width: targetWidth, withoutEnlargement: false, kernel: 'lanczos3' })
+        .normalize()
+        .modulate({ saturation: 1.08 })
+        .sharpen({ sigma: 1.2 })
+        .jpeg({ quality: 92 })
+        .toBuffer();
 
-      if (response.data && response.data.success && response.data.result?.image_url) {
-        const imageResponse = await axios.get(response.data.result.image_url, {
-          responseType: 'arraybuffer',
-          timeout: 30000
-        });
-
-        if (imageResponse.status === 200 && imageResponse.data) {
-          await sock.sendMessage(chatId, {
-            image: imageResponse.data,
-            caption: '✨ *Image enhanced successfully!*\n\n𝗘𝗡𝗛𝗔𝗡𝗖𝗘𝗗 𝗕𝗬 𝗠𝗘𝗚𝗔 𝗔𝗜'
-          }, { quoted: message });
-        } else throw new Error('Failed to download enhanced image');
-      } else throw new Error(response.data.result?.message || 'Failed to enhance image');
-
+      await sock.sendMessage(chatId, {
+        image: enhanced,
+        caption: '✨ *Image enhanced successfully!*'
+      }, { quoted: message });
     } catch (error) {
-      console.error('Remini Error:', error.message);
-      let errorMessage = '❌ Failed to enhance image.';
-
-      if (error.response?.status === 429) errorMessage = '⏰ Rate limit exceeded. Please try again later.';
-      else if (error.response?.status === 400) errorMessage = '❌ Invalid image URL or format.';
-      else if (error.response?.status === 500) errorMessage = '🔧 Server error. Please try again later.';
-      else if (error.code === 'ECONNABORTED') errorMessage = '⏰ Request timeout. Please try again.';
-      else if (error.message.includes('ENOTFOUND') || error.message.includes('ECONNREFUSED')) errorMessage = '🌐 Network error. Please check your connection.';
-      else if (error.message.includes('Failed to enhance image')) errorMessage = '❌ Image processing failed. Please try with a different image.';
-
-      await sock.sendMessage(chatId, { text: errorMessage }, { quoted: message });
+      console.error('Remini error:', error.message);
+      await sock.sendMessage(chatId, {
+        text: '❌ Failed to enhance image. Make sure it is a valid image and try again.'
+      }, { quoted: message });
     }
   }
 };

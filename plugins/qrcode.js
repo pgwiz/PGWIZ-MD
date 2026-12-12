@@ -1,5 +1,4 @@
 // Lazy-loaded: const QRCode = require('qrcode');
-// Lazy-loaded: const axios = require('axios');
 
 function parseColorToHex(input) {
   if (!input) return '#000000';
@@ -79,26 +78,7 @@ module.exports = {
       return;
 
     } catch (localErr) {
-      console.warn('Local QRCode generation failed, attempting API fallback:', localErr.message);
-    }
-
-    // 2. Fallback: DiscardAPI customqr endpoint
-    try {
-      const axios = require('axios');
-      const sizeStr = sizePart.includes('x') || sizePart.includes('×') ? sizePart : `${sizePart}×${sizePart}`;
-      const colorStr = colorPart || '255-0-0';
-      const apiUrl = `https://discardapi.dpdns.org/api/maker/customqr?apikey=guru&text=${encodeURIComponent(text)}&size=${encodeURIComponent(sizeStr)}&color=${encodeURIComponent(colorStr)}`;
-
-      const res = await axios.get(apiUrl, { timeout: 30000, responseType: 'arraybuffer' });
-      if (res.data) {
-        await sock.sendMessage(chatId, {
-          image: Buffer.from(res.data),
-          caption: `✅ *QR Code Generated (Fallback)*\n\n📝 *Text:* ${text}\n\n> Powered by MEGA-MD`
-        }, { quoted: message });
-        return;
-      }
-    } catch (apiErr) {
-      console.error('QR API Fallback Error:', apiErr.message);
+      console.warn('Local QRCode generation failed:', localErr.message);
     }
 
     await sock.sendMessage(chatId, { text: '❌ Failed to generate QR code. Please try again.' }, { quoted: message });

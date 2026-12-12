@@ -1,54 +1,46 @@
-// Lazy-loaded: const fetch = require('node-fetch');
 const settings = require('../settings');
+const { fetchCategoryImage } = require('../lib/categoryImage');
 
 const DIVIDER = '━━━━━━━━━━━━━';
 
-const imageUrls = {
-    chinese: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/china.json',
-    hijab: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/hijab.json',
-    malaysia: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/malaysia.json',
-    japanese: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/japan.json',
-    korean: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/korea.json',
-    malay: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/malaysia.json',
-    random: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/random.json',
-    random2: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/random2.json',
-    thai: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/thailand.json',
-    vietnamese: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/vietnam.json',
-    indo: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/tiktokpics/indonesia.json',
-    boneka: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/boneka.json',
-    blackpink3: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/blackpink.json',
-    bike: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/bike.json',
-    antiwork: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/antiwork.json',
-    aesthetic: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/aesthetic.json',
-    justina: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/justina.json',
-    doggo: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/doggo.json',
-    cosplay2: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/cosplay.json',
-    cat: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/cat.json',
-    car: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/car.json',
-    profile2: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/profile.json',
-    ppcouple2: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/ppcouple.json',
-    notnot: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/notnot.json',
-    kpop: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/kpop.json',
-    kayes: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/kayes.json',
-    ulzzanggirl: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/ulzzanggirl.json',
-    ulzzangboy: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/ulzzangboy.json',
-    ryujin: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/ryujin.json',
-    rose: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/rose.json',
-    pubg: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/pubg.json',
-    wallml: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/wallml.json',
-    wallhp: 'https://raw.githubusercontent.com/pgwiz/GLOBAL-XMD/master/src/media/randompics/wallhp.json',
+// Category -> LoremFlickr keyword. The previous GLOBAL-XMD category JSONs
+// are gone (404); LoremFlickr serves keyword-matched Creative Commons
+// photos with no API key (verified alive Dec 2026).
+const categoryKeywords = {
+    chinese: 'china',
+    hijab: 'hijab',
+    malaysia: 'malaysia',
+    japanese: 'japan',
+    korean: 'korea',
+    malay: 'malaysia',
+    random: 'nature',
+    random2: 'city',
+    thai: 'thailand',
+    vietnamese: 'vietnam',
+    indo: 'indonesia',
+    boneka: 'doll',
+    blackpink3: 'kpop',
+    bike: 'motorcycle',
+    antiwork: 'office',
+    aesthetic: 'aesthetic',
+    justina: 'portrait',
+    doggo: 'dog',
+    cosplay2: 'cosplay',
+    cat: 'cat',
+    car: 'car',
+    profile2: 'portrait',
+    ppcouple2: 'couple',
+    notnot: 'abstract',
+    kpop: 'kpop',
+    kayes: 'portrait',
+    ulzzanggirl: 'portrait',
+    ulzzangboy: 'portrait',
+    ryujin: 'kpop',
+    rose: 'rose',
+    pubg: 'gaming',
+    wallml: 'wallpaper',
+    wallhp: 'wallpaper',
 };
-
-function pickRandom(arr, count = 1) {
-    const result = [];
-    const copy = [...arr];
-    for (let i = 0; i < count; i++) {
-        if (copy.length === 0) break;
-        const index = Math.floor(Math.random() * copy.length);
-        result.push(copy.splice(index, 1)[0]);
-    }
-    return result;
-}
 
 module.exports = {
     command: 'images',
@@ -57,45 +49,35 @@ module.exports = {
     description: 'Send 3 random images for a given category',
     usage: '.images <category>',
     async handler(sock, message, args, context = {}) {
-        const fetch = require('node-fetch');
         const chatId = context.chatId || message.key.remoteJid;
         const category = (args[0] || '').toLowerCase();
         const botName = (settings.botName || 'PGWIZ-MD').toUpperCase();
 
-        if (!category || !imageUrls[category]) {
-            const categoriesList = Object.keys(imageUrls)
+        if (!category || !categoryKeywords[category]) {
+            const categoriesList = Object.keys(categoryKeywords)
                 .map((c) => `• \`${c}\``)
                 .join('\n');
 
-            const menuText = `*✩ ${botName} IMAGES ✩*
-${DIVIDER}
-🖼️ *Available Categories:*
-${categoriesList}
-${DIVIDER}
-💡 *Usage:* \`.images <category>\`
-${DIVIDER}`;
+            const menuText = `*✩ ${botName} IMAGES ✩*\n${DIVIDER}\n🖼️ *Available Categories:*\n${categoriesList}\n${DIVIDER}\n💡 *Usage:* \`.images <category>\`\n${DIVIDER}`;
             return await sock.sendMessage(chatId, { text: menuText }, { quoted: message });
         }
         try {
-            const res = await fetch(imageUrls[category]);
-            if (!res.ok) throw new Error('Failed to fetch image dataset');
-
-            const images = await res.json();
-
-            if (!Array.isArray(images) || images.length === 0) {
-                throw new Error('No images found in the dataset');
+            let sent = 0;
+            for (let i = 0; i < 3; i++) {
+                try {
+                    const image = await fetchCategoryImage(categoryKeywords[category]);
+                    await sock.sendMessage(chatId, {
+                        image,
+                        caption: `📷 Random ${category} image`
+                    }, { quoted: message });
+                    sent++;
+                } catch (imgErr) {
+                    console.error('Images fetch error:', imgErr.message);
+                }
             }
-            const selectedImages = pickRandom(images, 3);
-
-            for (const img of selectedImages) {
-                await sock.sendMessage(chatId, {
-                    image: { url: img.url },
-                    caption: `📷 Random ${category} image`
-                }, { quoted: message });
-            }
-
+            if (sent === 0) throw new Error('No images could be fetched');
         } catch (err) {
-            console.error('Images Command Error:', err);
+            console.error('Images command error:', err);
             await sock.sendMessage(chatId, {
                 text: '❌ An error occurred while processing your request. Please try again later.'
             }, { quoted: message });

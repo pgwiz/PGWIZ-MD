@@ -1,22 +1,8 @@
-const settings = require('../settings');
-/*****************************************************************************
- *                                                                           *
- *                     Developed By pgwiz                                *
- *                                                                           *
- *  🌐  GitHub   : https://github.com/pgwiz                         *
- *  ▶️  YouTube  : https://youtube.com/@pgwiz                       *
- *  💬  WhatsApp : https://whatsapp.com/channel/0029Va8cpObHwXbDoZE9VY3K     *
- *                                                                           *
- *    © 2026 pgwiz. All rights reserved.                            *
- *                                                                           *
- *    Description: This file is part of the PGWIZ-MD Project.                 *
- *                 Unauthorized copying or distribution is prohibited.       *
- *                                                                           *
- *****************************************************************************/
+const { unavailable } = require('../lib/apiUtils');
 
-
-// Lazy-loaded: const axios = require('axios');
-
+// Fail-fast: the sole backend for this command is down (see command audit
+// 2026-12-12) and no verified-alive free replacement exists. Replying
+// immediately beats hanging until an HTTP timeout.
 module.exports = {
   command: 'alamy',
   aliases: ['alamydl', 'alamydownload'],
@@ -25,54 +11,12 @@ module.exports = {
   usage: '.alamy <Alamy URL>',
 
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
-    const url = args?.[0]?.trim();
-
-    if (!url) {
-      return await sock.sendMessage(chatId, { text: '❌ Please provide an Alamy URL.\nExample: .alamy https://www.alamy.com/video/beautiful-lake...' }, { quoted: message });
+    if (!args?.length) {
+      return await sock.sendMessage(chatId, {
+        text: '*Please provide an Alamy URL.*\nExample: .alamy <Alamy URL>'
+      }, { quoted: message });
     }
-
-    try {
-      const apiUrl = `https://discardapi.dpdns.org/api/dl/alamy?apikey=guru&url=${encodeURIComponent(url)}`;
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
-
-      if (!data?.status || !data.result?.length) {
-        return await sock.sendMessage(chatId, { text: '❌ Failed to fetch media from the provided Alamy URL.' }, { quoted: message });
-      }
-
-      for (const item of data.result) {
-        if (item.video) {
-          await sock.sendMessage(chatId, { video: { url: item.video }, caption: '🎬 *Alamy Video*' }, { quoted: message });
-        }
-        if (item.image) {
-          await sock.sendMessage(chatId, { image: { url: item.image }, caption: '🖼️ *Alamy Image*' }, { quoted: message });
-        }
-      }
-
-    } catch (error) {
-      console.error('Alamy download plugin error:', error);
-
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. The API may be slow or unreachable.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to download media from Alamy URL.' }, { quoted: message });
-      }
-    }
+    return unavailable(sock, chatId, message, '.alamy');
   }
 };
-
-/*****************************************************************************
- *                                                                           *
- *                     Developed By pgwiz                                *
- *                                                                           *
- *  🌐  GitHub   : https://github.com/pgwiz                         *
- *  ▶️  YouTube  : https://youtube.com/@pgwiz                       *
- *  💬  WhatsApp : https://whatsapp.com/channel/0029Va8cpObHwXbDoZE9VY3K     *
- *                                                                           *
- *    © 2026 pgwiz. All rights reserved.                            *
- *                                                                           *
- *    Description: This file is part of the PGWIZ-MD Project.                 *
- *                 Unauthorized copying or distribution is prohibited.       *
- *                                                                           *
- *****************************************************************************/

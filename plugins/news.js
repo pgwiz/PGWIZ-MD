@@ -1,4 +1,5 @@
 // Lazy-loaded: const axios = require('axios');
+const { HTTP_TIMEOUT, envKey, missingKey } = require('../lib/apiUtils');
 
 module.exports = {
   command: 'news',
@@ -10,8 +11,9 @@ module.exports = {
     const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
     try {
-      const apiKey = 'dcd720a6f1914e2d9dba9790c188c08c';
-      const response = await axios.get(`https://newsapi.org/v2/top-headlines?country=us&apiKey=${apiKey}`);
+      const apiKey = envKey('NEWSAPI_KEY');
+      if (!apiKey) return missingKey(sock, chatId, message, '.news', 'NEWSAPI_KEY');
+      const response = await axios.get('https://newsapi.org/v2/top-headlines', { params: { country: 'us', apiKey }, timeout: HTTP_TIMEOUT });
       if (!response.data || !response.data.articles) throw 'Invalid API response';
       const articles = response.data.articles.slice(0, 5);
       if (articles.length === 0) {

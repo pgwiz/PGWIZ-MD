@@ -5,7 +5,7 @@ async function fetchWithRetries(url, retries = 3, delay = 2000) {
 
   while (attempt < retries) {
     try {
-      const { data } = await axios.get(url);
+      const { data } = await axios.get(url, { timeout: 10000 });
       return data;
     } catch (err) {
       attempt++;

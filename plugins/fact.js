@@ -3,7 +3,7 @@ module.exports={command:'fact',aliases:['randomfact','uselessfact'],category:'fu
     const axios=require('axios');
 const chatId=context.chatId||message.key.remoteJid;
 try{
-const r=await axios.get('https://uselessfacts.jsph.pl/random.json?language=en');
+const r=await axios.get('https://uselessfacts.jsph.pl/random.json?language=en', { timeout: 10000 });
 await sock.sendMessage(chatId,{text:r.data.text},{quoted:message});
 }catch(e){
 console.error('Error fetching fact:',e);

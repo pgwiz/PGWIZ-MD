@@ -1,5 +1,3 @@
-// Lazy-loaded: const axios = require('axios');
-
 module.exports = {
   command: 'reverse',
   aliases: ['revt', 'reversetext'],
@@ -8,7 +6,6 @@ module.exports = {
   usage: '.reverse <text>',
 
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
     const textToReverse = args?.join(' ')?.trim();
 
@@ -16,26 +13,9 @@ module.exports = {
       return await sock.sendMessage(chatId, { text: 'Please provide text to reverse.\nExample: .reverse Hello World' }, { quoted: message });
     }
 
-    try {
-      const apiUrl = `https://discardapi.dpdns.org/api/tools/reverse?apikey=guru&text=${encodeURIComponent(textToReverse)}`;
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
-
-      if (!data?.status || !data.result) {
-        return await sock.sendMessage(chatId, { text: '❌ Failed to reverse the text.' }, { quoted: message });
-      }
-
-      const reply = `*Reversed:* ${data.result}`;
-
-      await sock.sendMessage(chatId, { text: reply }, { quoted: message });
-
-    } catch (error) {
-      console.error('Reverse plugin error:', error);
-
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. Please try again.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to reverse the text.' }, { quoted: message });
-      }
-    }
+    // Local implementation (discardapi backend is down). Spread iterates by
+    // code point so emoji/surrogate pairs are not torn apart.
+    const reversed = [...textToReverse].reverse().join('');
+    await sock.sendMessage(chatId, { text: `*Reversed:* ${reversed}` }, { quoted: message });
   }
 };

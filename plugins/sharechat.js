@@ -1,5 +1,8 @@
-// Lazy-loaded: const axios = require('axios');
+const { unavailable } = require('../lib/apiUtils');
 
+// Fail-fast: the sole backend for this command is down (see command audit
+// 2026-12-12) and no verified-alive free replacement exists. Replying
+// immediately beats hanging until an HTTP timeout.
 module.exports = {
   command: 'sharechat',
   aliases: ['sharechatdl', 'sharechatvideo'],
@@ -8,41 +11,12 @@ module.exports = {
   usage: '.sharechat <ShareChat URL>',
 
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
-    const url = args?.[0];
-
-    if (!url) {
-      return await sock.sendMessage(chatId, { text: 'Please provide a ShareChat URL.\nExample: .sharechat https://sharechat.com/video/XDPQKxb?referrer=url' }, { quoted: message });
+    if (!args?.length) {
+      return await sock.sendMessage(chatId, {
+        text: '*Please provide a ShareChat URL.*\nExample: .sharechat <ShareChat URL>'
+      }, { quoted: message });
     }
-
-    try {
-      const apiUrl = `https://discardapi.dpdns.org/api/dl/sharechat?apikey=guru&url=${encodeURIComponent(url)}`;
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
-
-      if (!data?.status || !data.result?.length) {
-        return await sock.sendMessage(chatId, { text: '❌ No video found for this URL.' }, { quoted: message });
-      }
-
-      const videoUrl = data.result[0].video;
-      const imageUrl = data.result[0].image;
-
-      if (imageUrl) {
-        await sock.sendMessage(chatId, { image: { url: imageUrl }, caption: '🖼️ ShareChat Thumbnail' }, { quoted: message });
-      }
-
-      if (videoUrl) {
-        await sock.sendMessage(chatId, { video: { url: videoUrl }, caption: '🎬 ShareChat Video' }, { quoted: message });
-      }
-
-    } catch (error) {
-      console.error('ShareChat plugin error:', error);
-
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. The API may be slow or unreachable.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to fetch ShareChat video.' }, { quoted: message });
-      }
-    }
+    return unavailable(sock, chatId, message, '.sharechat');
   }
 };

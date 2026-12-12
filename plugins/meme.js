@@ -1,50 +1,53 @@
-// Lazy-loaded: const fetch = require('node-fetch');
+const { HTTP_TIMEOUT_LONG, envKey, missingKey } = require('../lib/apiUtils');
 
+// Cheems meme image from shizoapi (root audit-verified alive; endpoint
+// needs the owner's key, now read from the environment only).
 module.exports = {
   command: 'meme',
   aliases: ['cheems', 'memes'],
   category: 'fun',
   description: 'Get a random cheems meme with buttons for another meme or joke',
   usage: '.meme',
+
   async handler(sock, message, args, context = {}) {
-    const fetch = require('node-fetch');
     const chatId = context.chatId || message.key.remoteJid;
 
+    const apiKey = envKey('SHIZOAPI_KEY');
+    if (!apiKey) {
+      return missingKey(sock, chatId, message, '.meme', 'SHIZOAPI_KEY');
+    }
+    const axios = require('axios');
+
     try {
-      const res = await fetch('https://shizoapi.onrender.com/api/memes/cheems?apikey=shizo');
+      const res = await axios.get('https://shizoapi.onrender.com/api/memes/cheems', {
+        params: { apikey: apiKey },
+        responseType: 'arraybuffer',
+        timeout: HTTP_TIMEOUT_LONG
+      });
 
-      if (!res.ok) throw `API request failed with status ${res.status}`;
-
-      const contentType = res.headers.get('content-type');
-
-      if (contentType && contentType.includes('image')) {
-        const imageBuffer = await res.buffer();
-
-        const buttons = [
-          { buttonId: '.meme', buttonText: { displayText: '🎭 Another Meme' }, type: 1 },
-          { buttonId: '.joke', buttonText: { displayText: '😄 Joke' }, type: 1 }
-        ];
-
-        await sock.sendMessage(chatId, {
-          image: imageBuffer,
-          caption: "🐕 > Here's your cheems meme!",
-          buttons: buttons,
-          headerType: 1
+      const contentType = String(res.headers?.['content-type'] || '').toLowerCase();
+      if (!contentType.includes('image')) {
+        return await sock.sendMessage(chatId, {
+          text: '❌ The API did not return a valid image.'
         }, { quoted: message });
-
-      } else {
-        await sock.sendMessage(chatId, {
-          text: '❌ The API did not return a valid image.',
-          quoted: message
-        });
       }
 
-    } catch (error) {
-      console.error('Meme Command Error:', error);
+      const buttons = [
+        { buttonId: '.meme', buttonText: { displayText: '🎭 Another Meme' }, type: 1 },
+        { buttonId: '.joke', buttonText: { displayText: '😄 Joke' }, type: 1 }
+      ];
+
       await sock.sendMessage(chatId, {
-        text: '❌ Failed to fetch meme. Please try again later.',
-        quoted: message
-      });
+        image: Buffer.from(res.data),
+        caption: "🐕 > Here's your cheems meme!",
+        buttons,
+        headerType: 1
+      }, { quoted: message });
+    } catch (error) {
+      console.error('Meme command error:', error.message);
+      await sock.sendMessage(chatId, {
+        text: '❌ Failed to fetch meme. Please try again later.'
+      }, { quoted: message });
     }
   }
 };

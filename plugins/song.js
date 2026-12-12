@@ -93,23 +93,7 @@ async function fetchAudioStream(videoId, directUrl = '', quality = 'saver') {
     }
   }
 
-  // 3. Fallback: Secondary APIs
-  if (!streamData) {
-    try {
-      const query = (videoId && videoId !== 'unknown') ? `https://youtube.com/watch?v=${videoId}` : directUrl;
-      const fallbackRes = await axios.get(`https://api.vreden.my.id/api/ytplay?query=${encodeURIComponent(query)}`, { timeout: 15000 });
-      if (fallbackRes.data?.result?.download?.url) {
-        return {
-          title: fallbackRes.data.result.title || 'Audio',
-          uploader: fallbackRes.data.result.author?.name || 'Artist',
-          duration: fallbackRes.data.result.timestamp || 'N/A',
-          thumbnail: fallbackRes.data.result.thumbnail || (videoId && videoId !== 'unknown' ? `https://img.youtube.com/vi/${videoId}/mqdefault.jpg` : ''),
-          downloadUrl: fallbackRes.data.result.download.url,
-          videoId: videoId
-        };
-      }
-    } catch {}
-  }
+  // (Dead vreden fallback removed: audit 2026-12-12 found it offline.)
 
   if (streamData) {
     let proxyUrl = streamData.proxy_url || streamData.streamUrl || streamData.url;

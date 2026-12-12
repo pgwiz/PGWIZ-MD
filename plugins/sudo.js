@@ -35,7 +35,7 @@ module.exports = {
         const isGroup = chatId.endsWith('@g.us');
         const botName = (settings.botName || 'PGWIZ-MD').toUpperCase();
         
-        const isOwner = message.key.fromMe || isOwnerOrSudo.isOwnerOnly(senderJid);
+        const isOwner = message.key.fromMe || await isOwnerOrSudo.isOwnerOnlyLidAware(senderJid, sock, chatId, message);
 
         const sub = (args[0] || '').toLowerCase();
 
