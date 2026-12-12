@@ -201,3 +201,35 @@ test('pairingTag distinguishes re-pairings; FORCE_FRESH_SESSION parsing', () => 
         delete process.env.FORCE_FRESH_SESSION; assert.strictEqual(forceFreshSession(), false);
     } finally { if (prev === undefined) delete process.env.FORCE_FRESH_SESSION; else process.env.FORCE_FRESH_SESSION = prev; }
 });
+
+test('encryption recovery: user.id is LID — resolve true PN, reset both (stale store)', async () => {
+    const { sendWithEncryptionRecovery, resolveSelfJids } = require('../lib/baileys/encryption-recovery');
+    const deleted = [];
+    const sock = {
+        user: { id: '123456789:63@lid', lid: '123456789:63@lid' },
+        signalRepository: {
+            lidMapping: { getPNForLID: async () => '254700000000@s.whatsapp.net' },
+            deleteSession: async (jids) => { deleted.push(...jids); }
+        },
+        getUSyncDevices: async () => [
+            { jid: '254700000000:0@s.whatsapp.net' }, { jid: '254700000000:44@s.whatsapp.net' },
+            { jid: '123456789:0@lid' }
+        ],
+        assertSessions: async () => {}
+    };
+    assert.deepStrictEqual(await resolveSelfJids(sock),
+        { pn: '254700000000@s.whatsapp.net', lid: '123456789@lid' });
+    // Legacy caller passes LID-digits-as-PN; stale sessions fail until the
+    // REAL PN+LID device sessions are deleted.
+    let attempts = 0;
+    const ok = await sendWithEncryptionRecovery(sock, '123456789@s.whatsapp.net', async () => {
+        attempts++;
+        if (!deleted.includes('254700000000@s.whatsapp.net') || !deleted.includes('123456789@lid')) {
+            throw new Error('All encryptions failed');
+        }
+        return 'sent';
+    });
+    assert.strictEqual(ok, 'sent');
+    assert.strictEqual(attempts, 2);
+    assert.ok(deleted.includes('254700000000:44@s.whatsapp.net'));
+});
