@@ -1,0 +1,34 @@
+# PGWIZ-MD on Render (previously dashboard-only config, not in version control).
+#
+# SINGLE INSTANCE PER SESSION: do NOT run this at the same time as the Koyeb
+# deployment with the same SESSION_ID — WhatsApp answers with 440
+# connectionReplaced and the two instances kick each other off. Pick ONE
+# home for the session (Koyeb or Render), keep the other stopped, or pair a
+# second number for the second deployment.
+#
+# Free tier notes: spins down after ~15 min without inbound HTTP (WhatsApp
+# WebSocket traffic is outbound and does not count), ~1 min cold start,
+# ephemeral filesystem (session/ and SQLite are lost on restart — auth then
+# depends on SESSION_ID creds + the Mongo mirror, so set MONGO_URL).
+# Keep-alive: ping /healthz externally every ~10 min, or use a paid worker.
+# See lib/baileys/README.md.
+services:
+  - type: web
+    name: pgwiz-md
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    numInstances: 1
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # Secrets: set these in the Render dashboard (sync: false = not in git).
+      - key: SESSION_ID
+        sync: false
+      - key: MONGO_URL
+        sync: false
+      - key: PAIRING_NUMBER
+        sync: false
+      - key: OWNER_NUMBER
+        sync: false

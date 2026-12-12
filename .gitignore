@@ -34,3 +34,6 @@ yarn-error.log*
 *.njsproj
 *.sln
 *.sw?
+
+# LID alias table (runtime identity cache)
+data/lid-aliases.json

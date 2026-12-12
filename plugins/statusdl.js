@@ -1,4 +1,4 @@
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 // In-flight and completed deduplication cache to prevent duplicate sending
 const processedStatusDownloads = new Set();

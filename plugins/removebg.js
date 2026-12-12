@@ -1,6 +1,6 @@
 // Lazy-loaded: const axios = require('axios');
 // Lazy-loaded: const FormData = require('form-data');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 async function getImageBuffer(message) {
   const quoted = message.message?.extendedTextMessage?.contextInfo?.quotedMessage;

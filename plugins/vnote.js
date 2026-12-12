@@ -15,7 +15,7 @@ const settings = require('../settings');
  *****************************************************************************/
 
 
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 module.exports = {
     command: 'vnote',

@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const acrcloud = require('acrcloud');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 const acr = new acrcloud({
     host: 'identify-eu-west-1.acrcloud.com',

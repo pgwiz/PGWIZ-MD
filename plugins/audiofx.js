@@ -1,5 +1,5 @@
 
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 const fs = require('fs');
 const path = require('path');
 const { exec } = require('child_process');

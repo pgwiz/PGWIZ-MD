@@ -1,0 +1,21 @@
+# Never bake secrets/session state or local installs into the image.
+# (Previously there was no .dockerignore: a local session/ or .env in the
+# build context would be copied into the image by `COPY . .`.)
+session/
+sessionx/
+kmx/
+.env
+.env.*
+!sample.env
+node_modules/
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/lid-aliases.json
+baileys_store.json
+baileys_store.db*
+*.log
+.git/
+.github/
+temp/
+tmp/

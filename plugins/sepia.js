@@ -3,7 +3,7 @@ const settings = require('../settings');
 // Lazy-loaded: const FormData = require('form-data');
 const fs = require('fs');
 const path = require('path');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 module.exports = {
   command: 'sepia',

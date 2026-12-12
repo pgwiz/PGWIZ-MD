@@ -25,10 +25,11 @@
     "install:pnpm": "pnpm install --no-frozen-lockfile",
     "start:pnpm": "pnpm start",
     "install:force": "npm install --force",
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "node --test tests/*.test.js",
     "build": "node build.js",
     "build:index": "node build.js index",
-    "build:handler": "node build.js handler"
+    "build:handler": "node build.js handler",
+    "test:unit": "node --test tests/*.test.js"
   },
   "keywords": [
     "termux-whatsapp-bot",
@@ -55,7 +56,7 @@
     "@distube/ytdl-core": "^4.16.4",
     "@hapi/boom": "^10.0.1",
     "@supabase/supabase-js": "^2.49.1",
-    "@whiskeysockets/baileys": "^6.7.18",
+    "@whiskeysockets/baileys": "7.2.1",
     "acrcloud": "^1.4.0",
     "api-qasim": "^3.2.10",
     "awesome-phonenumber": "^5.9.0",
@@ -102,7 +103,7 @@
     "jimp": "^1.6.0"
   },
   "engines": {
-    "node": "20.x || 22.x"
+    "node": ">=22.12.0"
   },
   "contributors": [
     {

@@ -1,4 +1,4 @@
-const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { downloadMediaMessage } = require('../lib/baileys/loader');
 // Lazy-loaded: const axios = require('axios');
 // Lazy-loaded: const FormData = require('form-data');
 const FileType = require('file-type');

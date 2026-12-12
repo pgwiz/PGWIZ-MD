@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 const store = require('../lib/lightweight_store');
 
 const MONGO_URL = process.env.MONGO_URL;

@@ -22,7 +22,7 @@ const {
     fetchLatestBaileysVersion,
     makeCacheableSignalKeyStore,
     Browsers
-} = require("@whiskeysockets/baileys");
+} = require('../lib/baileys/loader');
 
 const NodeCache = require("node-cache");
 const pino = require("pino");
@@ -110,15 +110,21 @@ module.exports = {
             fs.mkdirSync(sessionPath, { recursive: true });
         }
 
+        let cloneAttempts = 0;
         async function startClone() {
             const { state, saveCreds } = await useMultiFileAuthState(sessionPath);
-            const { version } = await fetchLatestBaileysVersion();
+            // Per-connect WA version with isLatest check (fetch helpers silently
+            // return a stale bundled version on failure).
+            const { WaVersionResolver } = require('../lib/baileys/version');
+            const { fetchLatestWaWebVersion } = require('../lib/baileys/loader');
+            const { version } = await new WaVersionResolver({
+                fetchLatestBaileysVersion, fetchLatestWaWebVersion
+            }).resolve();
             const msgRetryCounterCache = new NodeCache();
 
             const conn = makeWASocket({
                 version,
                 logger: pino({ level: 'silent' }),
-                printQRInTerminal: false,
                 browser: Browsers.macOS("Chrome"), 
                 auth: {
                     creds: state.creds,
@@ -174,6 +180,7 @@ module.exports = {
                 const { connection, lastDisconnect } = update;
 
                 if (connection === 'open') {
+                    cloneAttempts = 0;
                     global.conns.push(conn);
                     
                     if (HAS_DB) {
@@ -193,13 +200,24 @@ module.exports = {
                 }
 
                 if (connection === 'close') {
+                    // Same taxonomy as the main socket: terminal codes
+                    // (401/403/440/500/...) stop the clone — never hammer
+                    // WhatsApp with an instant recursive reconnect.
+                    const { classifyDisconnect } = require('../lib/baileys/taxonomy');
                     const code = lastDisconnect?.error?.output?.statusCode;
-                    if (code !== DisconnectReason.loggedOut) {
-                        startClone(); 
-                    } else {
+                    const decision = classifyDisconnect({
+                        statusCode: code,
+                        message: lastDisconnect?.error?.message,
+                        attempt: cloneAttempts
+                    });
+                    if (decision.action === 'terminal') {
+                        console.error(`[RENTBOT] Clone ${authId} terminal disconnect: ${decision.alert}`);
                         await deleteCloneSession(authId);
                         const index = global.conns.indexOf(conn);
                         if (index > -1) global.conns.splice(index, 1);
+                    } else {
+                        cloneAttempts += 1;
+                        setTimeout(() => startClone().catch(() => {}), decision.delayMs);
                     }
                 }
             });

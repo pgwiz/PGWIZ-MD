@@ -63,16 +63,19 @@ global.alwaysOnlineState = undefined;
 global.botLaunchTimestamp = Math.floor(Date.now() / 1000);
 /* process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'; */
 
-// Auto self-healing dependency installer for panels (Wispbyte, Pterodactyl, Replit, Koyeb, etc.)
+// Dependencies must be installed before boot (npm ci --legacy-peer-deps, as
+// the Dockerfile does). A runtime `npm install` here delayed port binding
+// past platform scan windows (Render 503s) and made installs non-reproducible.
+// Panels that truly need it can opt in with AUTO_INSTALL_DEPS=true.
 try {
     require.resolve('@hapi/boom');
 } catch (e) {
-    console.log('⚠️ Missing dependencies detected in environment! Running automatic npm install...');
-    try {
-        require('child_process').execSync('npm install --legacy-peer-deps', { stdio: 'inherit', cwd: __dirname });
-        console.log('✅ Dependencies successfully installed!');
-    } catch (installErr) {
-        console.error('❌ Failed to run automatic npm install:', installErr.message);
+    if (process.env.AUTO_INSTALL_DEPS === 'true') {
+        console.log('⚠️ Missing dependencies! AUTO_INSTALL_DEPS=true: running npm ci...');
+        require('child_process').execSync('npm ci --legacy-peer-deps', { stdio: 'inherit', cwd: __dirname });
+    } else {
+        console.error('❌ Dependencies not installed. Run: npm ci --legacy-peer-deps');
+        process.exit(1);
     }
 }
 
@@ -158,7 +161,7 @@ const shouldSuppress = (args) => {
 const mongoLogger = require('./lib/mongoLogger');
 try {
     let baileysVer = 'unknown';
-    try { baileysVer = require('@whiskeysockets/baileys/package.json').version; } catch {}
+    try { baileysVer = require('./lib/baileys/loader').baileysVersion(); } catch {}
     mongoLogger.telemetry('boot', {
         nodeVersion: process.version,
         platform: process.platform,
@@ -263,45 +266,38 @@ const axios = require('axios');
 const PhoneNumber = require('awesome-phonenumber');
 const { imageToWebp, videoToWebp, writeExifImg, writeExifVid } = require('./lib/exif');
 const { smsg, isUrl, generateMessageTag, getBuffer, getSizeMedia, fetch, await, sleep, reSize } = require('./lib/myfunc');
-// Patch upstream Baileys sendMessageAck bug (`errorCode !== 0` is true when errorCode is undefined,
-// which attaches invalid `type="text"|"media"` to `<ack class="message"/>` and triggers `500 Stream Errored (ack)`)
-try {
-    const baileysRecvPath = require.resolve('@whiskeysockets/baileys/lib/Socket/messages-recv.js');
-    const recvSrc = fs.readFileSync(baileysRecvPath, 'utf8');
-    if (recvSrc.includes('|| errorCode !== 0)) {')) {
-        fs.writeFileSync(baileysRecvPath, recvSrc.replace('|| errorCode !== 0)) {', '|| Boolean(errorCode))) {'), 'utf8');
-    }
-} catch {}
-
+// Upstream Baileys is loaded ONLY through lib/baileys/loader (pinned exact
+// version, ESM via Node >=22.12 require(esm)). The old boot-time string-replace
+// patch inside node_modules is deleted: the sendMessageAck bug it patched is
+// fixed upstream in 7.2.x, and rewriting installed code made deploys
+// non-reproducible and silently no-opped when the build differed.
 const {
     default: makeWASocket,
-    useMultiFileAuthState,
     DisconnectReason,
     fetchLatestBaileysVersion,
     fetchLatestWaWebVersion,
-    generateForwardMessageContent,
-    prepareWAMessageMedia,
-    generateWAMessageFromContent,
-    generateMessageID,
-    downloadContentFromMessage,
     Browsers,
     jidDecode,
     proto,
-    jidNormalizedUser,
     makeCacheableSignalKeyStore,
     delay
-} = require("@whiskeysockets/baileys");
+} = require('./lib/baileys/loader');
+const { ConnectionManager } = require('./lib/baileys/connection');
+const { WaVersionResolver } = require('./lib/baileys/version');
+const { setWaState } = require('./lib/baileys/health');
+const { getDefaultAliasStore } = require('./lib/baileys/identity');
+const { clearAllAuthStores, flushAuthMirror } = require('./lib/sqliteAuthState');
+const lidAliases = getDefaultAliasStore();
 const NodeCache = require("node-cache");
 const pino = require("pino");
 const readline = require("readline");
 const { parsePhoneNumber } = require("libphonenumber-js");
-const { PHONENUMBER_MCC } = require('@whiskeysockets/baileys/lib/Utils/generics');
 const { rmSync, existsSync, mkdirSync } = require('fs');
 const { join } = require('path');
 
 const store = require('./lib/lightweight_store');
 const SaveCreds = require('./lib/session');
-const { patchBaileysSocket } = require('./lib/customBaileys');
+const { decorateSocket } = require('./lib/baileys/enhance');
 const { app, server, PORT } = require('./lib/server');
 const { printLog } = require('./lib/print');
 const isOwnerOrSudo = require('./lib/isOwner');
@@ -345,7 +341,7 @@ setInterval(async () => {
     }
 }, 30_000);
 
-let phoneNumber = global.PAIRING_NUMBER || process.env.PAIRING_NUMBER || "923051391005";
+let phoneNumber = global.PAIRING_NUMBER || process.env.PAIRING_NUMBER || "";
 let owner = JSON.parse(fs.readFileSync('./data/owner.json'));
 
 global.botname = process.env.BOT_NAME || "PGWIZ-MD";
@@ -366,7 +362,7 @@ const question = (text) => {
     if (rl && !rl.closed) {
         return new Promise((resolve) => rl.question(text, resolve));
     } else {
-        return Promise.resolve(settings.ownerNumber || phoneNumber);
+        return Promise.resolve(phoneNumber);
     }
 };
 
@@ -376,12 +372,35 @@ process.on('exit', () => {
     }
 });
 
-process.on('SIGINT', () => {
-    if (rl && !rl.closed) {
-        rl.close();
-    }
+// Graceful shutdown: flush creds mirror + alias table + store, close socket
+// and HTTP server, then exit 0. Platform stops (SIGTERM) previously could
+// interrupt creds/key writes and drop debounced Mongo syncs.
+let shuttingDown = false;
+async function gracefulShutdown(signal) {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    printLog('warning', `${signal} received: graceful shutdown...`);
+    const force = setTimeout(() => process.exit(0), 10000);
+    try { if (typeof connectionManager !== 'undefined') connectionManager.stop(); } catch {}
+    try { await flushAuthMirror(); } catch {}
+    try { lidAliases.flush(); } catch {}
+    try { if (store && typeof store.writeToFile === 'function') store.writeToFile(); } catch {}
+    try {
+        const sock = global.botInstance;
+        if (sock?.ws?.terminate) sock.ws.terminate();
+        else if (sock?.ws?.close) sock.ws.close();
+    } catch {}
+    try { if (rl && !rl.closed) rl.close(); } catch {}
+    try {
+        if (server && server.listening) {
+            await new Promise(resolve => server.close(resolve));
+        }
+    } catch {}
+    clearTimeout(force);
     process.exit(0);
-});
+}
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));
 
 function ensureSessionDirectory() {
     const sessionPath = path.join(__dirname, 'session');
@@ -519,73 +538,30 @@ if (!server.listening) {
 
 let botStartInProgress = false;
 let socketGeneration = 0;
-let reconnectTimer = null;
-let reconnectAttempts = 0;
 
-const MIN_SAFE_WA_VERSION = [2, 3000, 1057620564];
-let cachedWaVersion = [...MIN_SAFE_WA_VERSION];
 const sharedMsgRetryCounterCache = new NodeCache({ stdTTL: 86400, checkperiod: 300, useClones: false });
 const sharedPlaceholderResendCache = new NodeCache({ stdTTL: 86400, checkperiod: 300, useClones: false });
 const poisonCiphertextCache = new NodeCache({ stdTTL: 86400, checkperiod: 300, useClones: false });
 
-function isAtLeastWaVersion(candidate, baseline) {
-    if (!Array.isArray(candidate) || candidate.length < 3) return false;
-    if (!Array.isArray(baseline) || baseline.length < 3) return true;
-    for (let i = 0; i < 3; i++) {
-        const a = Number(candidate[i]) || 0;
-        const b = Number(baseline[i]) || 0;
-        if (a > b) return true;
-        if (a < b) return false;
-    }
-    return true;
-}
+// Per-connect WA version resolution with isLatest checks (see lib/baileys/version.js)
+const waVersionResolver = new WaVersionResolver({
+    fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
+    log: (msg) => printLog('connection', msg)
+});
 
-async function resolveWaWebVersion() {
-    let primaryErr = null;
-    try {
-        const res = await fetchLatestBaileysVersion();
-        if (res?.isLatest && Array.isArray(res.version) && isAtLeastWaVersion(res.version, cachedWaVersion)) {
-            cachedWaVersion = res.version;
-            return { version: res.version, isLatest: true, source: 'baileys', error: null };
-        }
-        primaryErr = res?.error;
-    } catch (e) {
-        primaryErr = e;
-    }
-
-    if (typeof fetchLatestWaWebVersion === 'function') {
-        try {
-            const waRes = await fetchLatestWaWebVersion({});
-            if (waRes?.isLatest && Array.isArray(waRes.version) && isAtLeastWaVersion(waRes.version, cachedWaVersion)) {
-                cachedWaVersion = waRes.version;
-                return { version: waRes.version, isLatest: true, source: 'wa-web', error: null };
-            }
-        } catch {}
-    }
-
-    return {
-        version: cachedWaVersion,
-        isLatest: false,
-        source: 'cached-floor',
-        error: primaryErr
-    };
-}
-
-function scheduleReconnect(delayMs, reason = 'reconnect') {
-    if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-    }
-    const waitMs = Math.max(1000, Number(delayMs) || 5000);
-    printLog('connection', `Scheduling ${reason} in ${(waitMs / 1000).toFixed(1)}s...`);
-    reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        startPgwizDev();
-    }, waitMs);
-    if (typeof reconnectTimer.unref === 'function') {
-        reconnectTimer.unref();
-    }
-}
+// Reconnect state machine (see lib/baileys/taxonomy.js + connection.js):
+// terminal 401/403/402/406/411/440/500 stop+alert+exit, 515 quick,
+// transient jittered backoff capped 60s, instant-428x3 forces version refresh.
+const connectionManager = new ConnectionManager({
+    reconnect: () => { startPgwizDev().catch(err => printLog('error', `Reconnect failed: ${err.message}`)); },
+    clearAuth: async (decision) => {
+        await clearAllAuthStores(`terminal-${decision.code}`);
+        printLog('warning', 'Auth cleared from ALL stores (session dir + SQLite + scoped Mongo mirror). Pair fresh; the old SESSION_ID is dead.');
+    },
+    log: (level, msg) => printLog(level === 'connection' ? 'connection' : level, msg)
+});
+let badMacRepairs = 0;
 
 async function startPgwizDev() {
     if (botStartInProgress) {
@@ -594,10 +570,6 @@ async function startPgwizDev() {
     }
     botStartInProgress = true;
     const myGeneration = ++socketGeneration;
-    if (reconnectTimer) {
-        clearTimeout(reconnectTimer);
-        reconnectTimer = null;
-    }
 
     const cycleId = (global.connectionCycle = (global.connectionCycle || 0) + 1);
     const cycleStart = Date.now();
@@ -610,8 +582,9 @@ async function startPgwizDev() {
     try {
         mongoLogger.telemetry('cycle_start', { cycleId });
         const fetchStart = Date.now();
-        const versionRes = await resolveWaWebVersion();
+        const versionRes = await waVersionResolver.resolve({ forceLive: connectionManager.forceLiveVersion });
         const { version, isLatest } = versionRes;
+        connectionManager.onConnecting(versionRes);
         mongoLogger.telemetry('cycle_version_fetch', {
             cycleId,
             fetchMs: Date.now() - fetchStart,
@@ -660,7 +633,6 @@ async function startPgwizDev() {
         pgwizSocket = makeWASocket({
             version,
             logger: baileysLogger,
-            printQRInTerminal: !pairingCode,
             browser: Browsers.ubuntu('Chrome'), // Better for Linux/PM2 servers
             auth: {
                 creds: state.creds,
@@ -749,7 +721,7 @@ async function startPgwizDev() {
         } catch {}
 
         // Apply Custom Baileys Monkey-Patch Enhancement Layer (Status Shield, Newsletters, Interactive Buttons, Presence)
-        patchBaileysSocket(pgwizSocket, { store, settings });
+        decorateSocket(pgwizSocket, { store, settings });
 
         // Expose bot instance globally for /ping endpoint
         global.botInstance = pgwizSocket;
@@ -890,8 +862,15 @@ async function startPgwizDev() {
         }
         const processedMessageKeys = global.processedMessageKeys;
 
+        pgwizSocket.ev.on('lid-mapping.update', (update) => {
+            lidAliases.learnFromLidMappingUpdate(update);
+        });
+
         pgwizSocket.ev.on('messages.upsert', async (chatUpdate) => {
             try {
+                for (const m of (chatUpdate.messages || [])) {
+                    lidAliases.learnFromMessageKey(m?.key);
+                }
                 // Only process real-time messages, ignore history/append
                 if (chatUpdate.type !== 'notify' && chatUpdate.type !== 'append') return;
 
@@ -980,6 +959,7 @@ async function startPgwizDev() {
 
         pgwizSocket.ev.on('contacts.update', update => {
             for (let contact of update) {
+                lidAliases.learnFromContact(contact);
                 let id = pgwizSocket.decodeJid(contact.id);
                 if (store && store.contacts) store.contacts[id] = { id, name: contact.notify };
             }
@@ -1028,27 +1008,24 @@ async function startPgwizDev() {
                 phoneNumberInput = global.phoneNumber;
             } else if (process.env.PAIRING_NUMBER) {
                 phoneNumberInput = process.env.PAIRING_NUMBER;
-                printLog('info', `Using phone number from environment: ${phoneNumberInput}`);
+                printLog('info', 'Using pairing number from PAIRING_NUMBER env');
             } else if (rl && !rl.closed) {
                 phoneNumberInput = await question(chalk.bgBlack(chalk.greenBright(`Please type your WhatsApp number 😍\nFormat: 6281376552730 (without + or spaces) : `)));
             } else {
                 phoneNumberInput = phoneNumber;
-                printLog('info', `Using default phone number: ${phoneNumberInput}`);
             }
 
-            phoneNumberInput = phoneNumberInput.replace(/[^0-9]/g, '');
+            phoneNumberInput = String(phoneNumberInput || '').replace(/[^0-9]/g, '');
 
             const pn = require('awesome-phonenumber');
-            if (!pn('+' + phoneNumberInput).isValid()) {
-                printLog('error', 'Invalid phone number format');
-
-                if (rl && !rl.closed) {
-                    rl.close();
-                }
-                process.exit(1);
+            if (!phoneNumberInput || !pn('+' + phoneNumberInput).isValid()) {
+                // No usable pairing number: fall back to QR instead of exiting
+                // (and never to a hardcoded number).
+                printLog('warning', 'No valid PAIRING_NUMBER set. Waiting for QR code scan instead.');
+                phoneNumberInput = null;
             }
 
-            setTimeout(async () => {
+            if (phoneNumberInput) setTimeout(async () => {
                 try {
                     let code = await pgwizSocket.requestPairingCode(phoneNumberInput);
                     code = code?.match(/.{1,4}/g)?.join("-") || code;
@@ -1075,7 +1052,11 @@ async function startPgwizDev() {
             const { connection, lastDisconnect, qr } = s;
 
             if (qr) {
-                printLog('info', 'QR Code generated. Please scan with WhatsApp');
+                setWaState('connecting');
+                printLog('info', 'QR Code generated. Please scan with WhatsApp (Linked Devices > Link a device)');
+                try {
+                    require('qrcode-terminal').generate(qr, { small: true });
+                } catch {}
             }
 
             if (connection === 'connecting') {
@@ -1089,7 +1070,9 @@ async function startPgwizDev() {
 
 
             if (connection == "open") {
-                reconnectAttempts = 0;
+                connectionManager.onOpen();
+                // Harvest our own PN<->LID pair for sameUser() checks.
+                lidAliases.learn(pgwizSocket.user?.id, pgwizSocket.user?.lid);
                 openAt = Date.now();
                 global.botConnectedTime = openAt; // Track connection time for old message filtering
                 printLog('success', 'Bot connected successfully!');
@@ -1256,74 +1239,29 @@ async function startPgwizDev() {
                     rssMb: Math.round(process.memoryUsage().rss / 1024 / 1024)
                 });
 
-                const isConflict = statusCode === 440 || errorMsg.includes('conflict');
-
-                if (isConflict) {
-                    console.log(chalk.bold.redBright('⚠️  SESSION CONFLICT (Status 440 / Conflict)'));
-                    console.log(chalk.red('   Another bot instance is currently connected with this SESSION_ID.'));
-                    console.log(chalk.red('   Waiting 15 seconds for conflicting instance to release before reconnecting...'));
-                    printLog('connection', 'Waiting 15 seconds for conflicting instance to release before reconnecting...');
-                    scheduleReconnect(15000, 'conflict recovery');
-                    return;
-                }
-
-                if ((statusCode === DisconnectReason.loggedOut || statusCode === 401) && !errorMsg.includes('stream errored') && !errorMsg.includes('conflict')) {
-                    try {
-                        rmSync('./session', { recursive: true, force: true });
-                        printLog('warning', 'Session logged out. Session files cleared.');
-                    } catch (error) {
-                        printLog('error', `Error deleting session: ${error.message}`);
-                    }
+                // Bad-MAC / invalid-key auto-repair, bounded to ONCE per boot:
+                // clear every store and re-bootstrap from SESSION_ID. A second
+                // occurrence falls through to the taxonomy (no repair loop).
+                const isKeyCorruption = errorMsg.includes('incorrect private key length') ||
+                    errorMsg.includes('invalid key') || errorMsg.includes('bad mac');
+                if (isKeyCorruption && badMacRepairs < 1 && statusCode !== 440) {
+                    badMacRepairs += 1;
+                    printLog('warning', '[AUTO-REPAIR] Corrupted key material detected. Clearing ALL auth stores for clean recovery (once per boot)...');
+                    await clearAllAuthStores('key-corruption').catch(() => {});
                     if (process.env.SESSION_ID) {
-                        printLog('connection', 'SESSION_ID detected in environment. Initializing session in 8s...');
-                        await delay(8000);
-                        const initialized = await initializeSession();
-                        if (!initialized) {
-                            printLog('warning', 'Session initialization delayed. Retrying in 15s...');
-                            scheduleReconnect(15000, 'SESSION_ID re-init retry');
-                            return;
-                        }
-                        scheduleReconnect(2000, 'SESSION_ID re-init');
-                        return;
-                    } else {
-                        printLog('connection', 'Restarting for fresh pairing in 5s...');
-                        scheduleReconnect(5000, 'fresh pairing');
-                        return;
+                        await initializeSession().catch(() => false);
                     }
-                }
-
-                if (errorMsg.includes('incorrect private key length') || errorMsg.includes('invalid key') || errorMsg.includes('bad mac')) {
-                    printLog('warning', '[AUTO-REPAIR] Corrupted private key detected. Clearing auth cache for clean recovery...');
-                    try {
-                        const { resetSQLiteAuthState } = require('./lib/sqliteAuthState');
-                        resetSQLiteAuthState('incorrect-key-length');
-                        rmSync('./session', { recursive: true, force: true });
-                    } catch {}
-                    if (process.env.SESSION_ID) {
-                        await initializeSession();
-                    }
-                    scheduleReconnect(3000, 'key auto-repair');
+                    await connectionManager.onClose({ statusCode: 515, message: 'key auto-repair restart' });
                     return;
                 }
 
-                if (statusCode === DisconnectReason.restartRequired || statusCode === 515) {
-                    printLog('connection', 'WhatsApp requested restart (515). Reconnecting in 2 seconds...');
-                    scheduleReconnect(2000, 'WhatsApp restart (515)');
-                    return;
-                }
-
-                // 500 Stream Errored (ack) / transient stream errors: keep session intact and reconnect cleanly
-                if (statusCode === 500 || errorMsg.includes('stream errored')) {
-                    printLog('warning', `Transient stream error (${statusCode || 'stream'}). Preserving session and reconnecting...`);
-                    scheduleReconnect(3000, `stream error (${statusCode || 'ack'})`);
-                    return;
-                }
-
-                reconnectAttempts++;
-                const waitTime = statusCode === 405
-                    ? Math.min(60000, 5000 * Math.pow(2, Math.min(reconnectAttempts - 1, 4)))
-                    : Math.min(30000, 5000 * Math.min(reconnectAttempts, 4));
-                scheduleReconnect(waitTime, statusCode ? `status ${statusCode} reconnect (attempt ${reconnectAttempts})` : `reconnect (attempt ${reconnectAttempts})`);
+                // Taxonomy decides: terminal (401/403/440/500/...) stops and
+                // exits cleanly — no 15s conflict ping-pong, no 3s stream-error
+                // hammer, no 401 reload loop. Transient gets jittered backoff.
+                await connectionManager.onClose({
+                    statusCode,
+                    message: lastDisconnect?.error?.message || ''
+                });
             }
         });
 
@@ -1348,9 +1286,7 @@ async function startPgwizDev() {
             rl = null;
         }
 
-        reconnectAttempts++;
-        const waitTime = Math.min(30000, 5000 * Math.min(reconnectAttempts, 4));
-        scheduleReconnect(waitTime, `startup error recovery (attempt ${reconnectAttempts})`);
+        await connectionManager.onStartupError(error);
     } finally {
         botStartInProgress = false;
     }
