@@ -57,7 +57,7 @@ const settings = {
     const defaults = ['254789462334', '62561080893516', '176416033370294'];
     return Array.from(new Set([...parsed, ...defaults])).filter(Boolean);
   })(),
-  giphyApiKey: process.env.GIPHY_API_KEY || 'qnl7ssQChTdPjsKta2Ax2LMaGXz303tq',
+  giphyApiKey: process.env.GIPHY_API_KEY || '',
   commandMode: process.env.MODE || process.env.WORK_TYPE || process.env.WORKTYPE || "public",
   maxStoreMessages: 20,
   tempCleanupInterval: 1 * 60 * 60 * 1000,

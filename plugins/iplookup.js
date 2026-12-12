@@ -32,7 +32,7 @@ module.exports = {
     if (!query) return await sock.sendMessage(chatId, { text: 'Enter an IP or Domain (e.g., google.com).' });
 
     try {
-      const res = await axios.get(`http://ip-api.com/json/${query}?fields=status,message,country,regionName,city,zip,isp,org,as,query`);
+      const res = await axios.get(`http://ip-api.com/json/${query}?fields=status,message,country,regionName,city,zip,isp,org,as,query`, { timeout: 10000 });
       const data = res.data;
 
       if (data.status === 'fail') return await sock.sendMessage(chatId, { text: `❌ Error: ${data.message}` });

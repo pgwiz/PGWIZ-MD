@@ -155,21 +155,7 @@ module.exports = {
         } catch {}
       }
 
-      // Secondary fallback: GiftedTech / Vreden free endpoints if primary extractor is down
-      if (!streamMeta) {
-        try {
-          const fallbackRes = await axios.get(`https://api.vreden.my.id/api/ytplay?query=${encodeURIComponent(query)}`, { timeout: 15000 });
-          if (fallbackRes.data?.result?.download?.url) {
-            streamMeta = {
-              title: fallbackRes.data.result.title || targetTitle,
-              uploader: fallbackRes.data.result.author?.name || targetUploader,
-              duration: fallbackRes.data.result.timestamp || targetDuration,
-              thumbnail: fallbackRes.data.result.thumbnail || targetThumbnail,
-              url: fallbackRes.data.result.download.url
-            };
-          }
-        } catch {}
-      }
+
 
       if (!streamMeta) {
         throw new Error('Could not extract stream from media server');

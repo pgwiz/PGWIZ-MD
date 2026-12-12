@@ -28,7 +28,8 @@ module.exports = {
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) MEGA-BOT/1.0',
           'Accept-Language': 'en'
-        }
+        },
+        timeout: 10000
       });
 
       const data = res.data;

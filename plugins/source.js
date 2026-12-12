@@ -36,7 +36,7 @@ module.exports = {
     try {
       await sock.sendMessage(chatId, { text: '🌐 *Fetching source code...*' });
       
-      const res = await axios.get(url);
+      const res = await axios.get(url, { timeout: 15000 });
       const html = res.data;
       const buffer = Buffer.from(html, 'utf-8');
 

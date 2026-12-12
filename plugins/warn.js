@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('../lib/lightweight_store');
+const { normalizeJid, participantAliases, findParticipant, resolveParticipantJid } = require('../lib/identity');
 
 const MONGO_URL = process.env.MONGO_URL;
 const POSTGRES_URL = process.env.POSTGRES_URL;
@@ -52,9 +53,11 @@ module.exports = {
   usage: '.warn [@user] | .warnings [@user] | .warn reset [@user]',
   groupOnly: true,
   adminOnly: false, // Handled dynamically so any member can check their own warnings with .warnings
+  needsAdminContext: true, // messageHandler computes isSenderAdmin for the in-handler gate
   
   async handler(sock, message, args, context = {}) {
-    const { chatId, senderId, channelInfo, isAdmin } = context;
+    const { chatId, senderId, channelInfo, isSenderAdmin, senderIsOwnerOrSudo } = context;
+    const isAdmin = isSenderAdmin || senderIsOwnerOrSudo || message.key.fromMe;
     const invoked = (context.invokedCmd || context.command || '').toLowerCase();
     const firstArg = (args[0] || '').toLowerCase();
     const isCheckMode = invoked === 'warnings' || invoked === 'checkwarn' || invoked === 'warncount' ||
@@ -84,11 +87,33 @@ module.exports = {
         targetUser = senderId;
       }
 
+      // LID-aware resolution: a mention may carry a LID JID and a typed
+      // number is a phone number; resolve both to the JID this group uses
+      // for that person, and remember every alias so warning counts stored
+      // under either form are found.
+      let targetAliases = targetUser ? [normalizeJid(targetUser)] : [];
+      if (targetUser) {
+        try {
+          const metadata = await sock.groupMetadata(chatId);
+          const participants = metadata.participants || [];
+          const participant = findParticipant(targetUser, participants);
+          if (participant) targetAliases = participantAliases(participant);
+          targetUser = resolveParticipantJid(targetUser, participants);
+        } catch (e) {
+          targetUser = normalizeJid(targetUser);
+        }
+        if (!targetAliases.includes(targetUser)) targetAliases.push(targetUser);
+      }
+      const storedCount = (warningsObj) => {
+        const perChat = (warningsObj && warningsObj[chatId]) || {};
+        return targetAliases.reduce((max, alias) => Math.max(max, perChat[alias] || 0), 0);
+      };
+
       let warnings = await getWarnings();
 
       // --- 1. CHECK WARNINGS MODE ---
       if (isCheckMode) {
-        const count = (warnings[chatId] && warnings[chatId][targetUser]) || 0;
+        const count = storedCount(warnings);
         return await sock.sendMessage(chatId, { 
           text: `📊 *WARNING STATUS*\n\n` +
                 `👤 *User:* @${targetUser.split('@')[0]}\n` +
@@ -116,8 +141,8 @@ module.exports = {
 
       // --- 2. RESET WARNINGS MODE ---
       if (isResetMode) {
-        if (warnings[chatId] && warnings[chatId][targetUser]) {
-          delete warnings[chatId][targetUser];
+        if (warnings[chatId]) {
+          targetAliases.forEach((alias) => delete warnings[chatId][alias]);
           await saveWarnings(warnings);
         }
         return await sock.sendMessage(chatId, {
@@ -129,9 +154,10 @@ module.exports = {
 
       // --- 3. ISSUE WARNING MODE ---
       if (!warnings[chatId]) warnings[chatId] = {};
-      if (!warnings[chatId][targetUser]) warnings[chatId][targetUser] = 0;
-
-      warnings[chatId][targetUser]++;
+      warnings[chatId][targetUser] = storedCount(warnings) + 1;
+      targetAliases.forEach((alias) => {
+        if (alias !== targetUser) delete warnings[chatId][alias];
+      });
       await saveWarnings(warnings);
 
       const count = warnings[chatId][targetUser];
@@ -153,7 +179,7 @@ module.exports = {
         await new Promise(resolve => setTimeout(resolve, 1000));
         try {
           await sock.groupParticipantsUpdate(chatId, [targetUser], "remove");
-          delete warnings[chatId][targetUser];
+          targetAliases.forEach((alias) => delete warnings[chatId][alias]);
           await saveWarnings(warnings);
           
           const kickMessage = `*『 AUTO-KICK 』*\n\n` +

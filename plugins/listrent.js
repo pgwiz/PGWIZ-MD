@@ -58,6 +58,7 @@ module.exports = {
     category: 'owner',
     description: 'List all currently active sub-bots',
     usage: '.listrent',
+    ownerOnly: true,
 
     async handler(sock, message, args, context = {}) {
         const { chatId } = context;

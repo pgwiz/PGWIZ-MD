@@ -1,126 +1,68 @@
-const settings = require('../settings');
-/*****************************************************************************
- *                                                                           *
- *                     Developed By pgwiz                                *
- *                                                                           *
- *  🌐  GitHub   : https://github.com/pgwiz                         *
- *  ▶️  YouTube  : https://youtube.com/@pgwiz                       *
- *  💬  WhatsApp : https://whatsapp.com/channel/0029Va8cpObHwXbDoZE9VY3K     *
- *                                                                           *
- *    © 2026 pgwiz. All rights reserved.                            *
- *                                                                           *
- *    Description: This file is part of the PGWIZ-MD Project.                 *
- *                 Unauthorized copying or distribution is prohibited.       *
- *                                                                           *
- *****************************************************************************/
+const { HTTP_TIMEOUT } = require('../lib/apiUtils');
 
-
-// Lazy-loaded: const axios = require('axios');
-
+// iTunes Search API previews (free, no key; audit-verified alive) as
+// ringtone-length clips; the previous discardapi backend is down (503).
 module.exports = {
   command: 'ringtone',
   aliases: ['ring', 'tone'],
   category: 'music',
   description: 'Search and download ringtones',
   usage: '.ringtone <search term>',
-  
+
   async handler(sock, message, args, context = {}) {
     const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
     const searchQuery = args.join(' ').trim();
 
-    try {
-      if (!searchQuery) {
-        return await sock.sendMessage(chatId, {
-          text: "*Which ringtone do you want to search?*\nUsage: .ringtone <name>\n\nExample: .ringtone Nokia"
-        }, { quoted: message });
-      }
-
-      await sock.sendMessage(chatId, {
-        text: "🔍 *Searching for ringtones...*"
+    if (!searchQuery) {
+      return await sock.sendMessage(chatId, {
+        text: '*Which ringtone do you want to search?*\nUsage: .ringtone <name>\n\nExample: .ringtone Nokia'
       }, { quoted: message });
+    }
 
-      await new Promise(resolve => setTimeout(resolve, 10000));
+    try {
+      const { data } = await axios.get('https://itunes.apple.com/search', {
+        params: { term: searchQuery, media: 'music', entity: 'song', limit: 5 },
+        timeout: HTTP_TIMEOUT
+      });
+      const results = (data.results || []).filter((r) => r.previewUrl);
 
-      const searchUrl = `https://discardapi.dpdns.org/api/dl/ringtone?apikey=guru&title=${encodeURIComponent(searchQuery)}`;
-      const response = await axios.get(searchUrl, { timeout: 30000 });
-      
-      if (!response.data?.result || response.data.result.length === 0) {
+      if (results.length === 0) {
         return await sock.sendMessage(chatId, {
-          text: "❌ *No ringtones found!*\nTry a different search term."
+          text: '❌ *No ringtones found!*\nTry a different search term.'
         }, { quoted: message });
       }
 
-      const ringtones = response.data.result;
-      const totalFound = ringtones.length;
-
-      const limit = Math.min(2, totalFound);
-
+      const limit = Math.min(2, results.length);
       for (let i = 0; i < limit; i++) {
-        const audioUrl = ringtones[i].audio;
-        
+        const track = results[i];
         try {
           await sock.sendMessage(chatId, {
-            audio: { url: audioUrl },
-            mimetype: "audio/mpeg",
-            fileName: `${searchQuery}_${i + 1}.mp3`,
+            audio: { url: track.previewUrl },
+            mimetype: 'audio/mp4',
+            fileName: `${(track.trackName || searchQuery).replace(/[^a-zA-Z0-9 _-]/g, '')}_${i + 1}.m4a`,
             contextInfo: {
               externalAdReply: {
-                title: `${searchQuery} Ringtone ${i + 1}`,
-                body: `Ringtone ${i + 1} of ${limit}`,
+                title: track.trackName || searchQuery,
+                body: track.artistName || 'Ringtone preview',
                 mediaType: 2,
-                thumbnail: null
+                thumbnailUrl: track.artworkUrl100 || undefined
               }
             }
           }, { quoted: message });
-
-          if (i < limit - 1) {
-            await new Promise(resolve => setTimeout(resolve, 2000));
-          }
         } catch (sendError) {
           console.error(`Failed to send ringtone ${i + 1}:`, sendError.message);
-          continue;
         }
       }
 
       await sock.sendMessage(chatId, {
-        text: `✅ *Sent ${limit} ringtones!*\n\n${totalFound > limit ? `📊 *${totalFound - limit} more available*\nUse the same command again for different results.` : ''}`
+        text: `✅ *Sent ${limit} ringtone preview(s)!*${results.length > limit ? `\n📊 *${results.length - limit} more available*` : ''}`
       }, { quoted: message });
-
     } catch (error) {
-      console.error('Ringtone Command Error:', error);
-      
-      let errorMsg = "❌ *Search failed!*\n\n";
-      
-      if (error.code === 'ETIMEDOUT' || error.code === 'ECONNABORTED') {
-        errorMsg += "*Reason:* Connection timeout\nThe API took too long to respond.";
-      } else if (error.response) {
-        errorMsg += `*Status:* ${error.response.status}\n*Error:* ${error.response.statusText}`;
-      } else {
-        errorMsg += `*Error:* ${error.message}`;
-      }
-      
-      errorMsg += "\n\nPlease try again later.";
-
+      console.error('Ringtone command error:', error.message);
       await sock.sendMessage(chatId, {
-        text: errorMsg
+        text: '❌ *Ringtone search failed!*\nPlease try again later.'
       }, { quoted: message });
     }
   }
 };
-
-/*****************************************************************************
- *                                                                           *
- *                     Developed By pgwiz                                *
- *                                                                           *
- *  🌐  GitHub   : https://github.com/pgwiz                         *
- *  ▶️  YouTube  : https://youtube.com/@pgwiz                       *
- *  💬  WhatsApp : https://whatsapp.com/channel/0029Va8cpObHwXbDoZE9VY3K     *
- *                                                                           *
- *    © 2026 pgwiz. All rights reserved.                            *
- *                                                                           *
- *    Description: This file is part of the PGWIZ-MD Project.                 *
- *                 Unauthorized copying or distribution is prohibited.       *
- *                                                                           *
- *****************************************************************************/
-

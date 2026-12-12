@@ -1,5 +1,8 @@
-// Lazy-loaded: const axios = require('axios');
+const { HTTP_TIMEOUT } = require('../lib/apiUtils');
 
+// DuckDuckGo Instant Answer API (free, no key); the previous discardapi
+// Bing backend is down (503). Note: this returns an instant answer /
+// summary plus related topics, not a full ranked web-results list.
 module.exports = {
   command: 'bing',
   aliases: ['bingsearch'],
@@ -16,27 +19,45 @@ module.exports = {
     }
 
     try {
-      const url = `https://discardapi.dpdns.org/api/search/bing?apikey=guru&query=${encodeURIComponent(query)}`;
-      const response = await axios.get(url);
-      const data = response.data;
+      const { data } = await axios.get('https://api.duckduckgo.com/', {
+        params: { q: query, format: 'json', no_html: 1, skip_disambig: 1 },
+        timeout: HTTP_TIMEOUT,
+        headers: { 'User-Agent': 'PGWIZ-MD/5.2 (WhatsApp bot; search command)' }
+      });
 
-      if (!data?.status || !data?.result?.status || !Array.isArray(data.result.results.results) || data.result.results.results.length === 0) {
-        return await sock.sendMessage(chatId, { text: '❌ No search results found.' }, { quoted: message });
+      const related = [];
+      const collect = (topics) => {
+        for (const topic of topics || []) {
+          if (topic.Topics) collect(topic.Topics);
+          else if (topic.FirstURL && topic.Text) related.push(topic);
+        }
+      };
+      collect(data.RelatedTopics);
+
+      const answer = typeof data.Answer === 'string' ? data.Answer : '';
+      const abstract = data.AbstractText || '';
+
+      if (!answer && !abstract && related.length === 0) {
+        return await sock.sendMessage(chatId, {
+          text: `❌ No instant answer found for *${query}*.\nTry a more specific topic, or use .wiki ${query}`
+        }, { quoted: message });
       }
-      const results = data.result.results.results.slice(0, 5);
-      const text =
-        `🔍 *Bing Search Results*\n\n` +
-        results
-          .map(
-            (r, i) =>
-              `「 ${i + 1} 」 *${r.title}*\n${r.description}\n🔗 ${r.url}`
-          )
+
+      let text = `🔍 *Search Results for:* ${query}\n`;
+      if (data.Heading) text += `\n📌 *${data.Heading}*`;
+      if (abstract) text += `\n${abstract}`;
+      if (data.AbstractURL) text += `\n🔗 ${data.AbstractURL}`;
+      if (answer) text += `\n\n💡 ${answer}`;
+      if (related.length) {
+        text += '\n\n*Related:*\n' + related.slice(0, 5)
+          .map((r, i) => `「 ${i + 1} 」 ${r.Text}\n🔗 ${r.FirstURL}`)
           .join('\n\n');
+      }
 
       await sock.sendMessage(chatId, { text }, { quoted: message });
     } catch (error) {
-      console.error('Bing plugin error:', error);
-      await sock.sendMessage(chatId, { text: '❌ Failed to fetch Bing search results.' }, { quoted: message });
-    }}
+      console.error('Search plugin error:', error.message);
+      await sock.sendMessage(chatId, { text: '❌ Failed to fetch search results.' }, { quoted: message });
+    }
+  }
 };
-

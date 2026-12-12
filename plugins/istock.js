@@ -1,5 +1,8 @@
-// Lazy-loaded: const axios = require('axios');
+const { unavailable } = require('../lib/apiUtils');
 
+// Fail-fast: the sole backend for this command is down (see command audit
+// 2026-12-12) and no verified-alive free replacement exists. Replying
+// immediately beats hanging until an HTTP timeout.
 module.exports = {
   command: 'istock',
   aliases: ['istockdl', 'istockdownload'],
@@ -8,40 +11,12 @@ module.exports = {
   usage: '.istock <iStock URL>',
 
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
-    const url = args?.[0]?.trim();
-
-    if (!url) {
-      return await sock.sendMessage(chatId, { text: 'Please provide an iStock URL.\nExample: .istock https://www.istockphoto.com/video/...' }, { quoted: message });
+    if (!args?.length) {
+      return await sock.sendMessage(chatId, {
+        text: '*Please provide an iStock URL.*\nExample: .istock <iStock URL>'
+      }, { quoted: message });
     }
-
-    try {
-      const apiUrl = `https://discardapi.dpdns.org/api/dl/istock?apikey=guru&url=${encodeURIComponent(url)}`;
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
-
-      if (!data?.status || !data.result) {
-        return await sock.sendMessage(chatId, { text: '❌ Failed to fetch media from the provided iStock URL.' }, { quoted: message });
-      }
-
-      const item = data.result;
-
-      if (item.video) {
-        await sock.sendMessage(chatId, { video: { url: item.video }, caption: '🎬 *iStock Video*' }, { quoted: message });
-      }
-
-      if (item.image) {
-        await sock.sendMessage(chatId, { image: { url: item.image }, caption: '🖼️ *iStock Image*' }, { quoted: message });
-      }
-
-    } catch (error) {
-      console.error('iStock download plugin error:', error);
-
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. The API may be slow or unreachable.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to download media from iStock URL.' }, { quoted: message });
-      }
-    }
+    return unavailable(sock, chatId, message, '.istock');
   }
 };

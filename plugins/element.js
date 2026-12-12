@@ -17,7 +17,7 @@ module.exports = {
     }
 
     try {
-      const { data: json } = await axios.get(`https://api.popcat.xyz/periodic-table?element=${encodeURIComponent(query)}`);
+      const { data: json } = await axios.get(`https://api.popcat.xyz/periodic-table?element=${encodeURIComponent(query)}`, { timeout: 10000 });
 
       if (!json?.name) {
         return await sock.sendMessage(chatId, { text: '❌ Element not found.' }, { quoted: message });

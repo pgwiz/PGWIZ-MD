@@ -4,7 +4,7 @@ const { downloadMediaMessage } = require('../lib/baileys/loader');
 const FileType = require('file-type');
 const fs = require('fs');
 const path = require('path');
-const { UploadFileUgu, TelegraPh } = require('../lib/uploader');
+const { TelegraPh } = require('../lib/uploader');
 
 async function getMediaBuffer(msg, sock) {
   return await downloadMediaMessage(
@@ -105,28 +105,19 @@ module.exports = {
         console.warn('Catbox upload failed, attempting fallback...', catboxErr.message);
       }
 
-      // Fallback: Telegra.ph (images/webp) or Uguu
-      if (!finalUrl) {
+      // Fallback: Telegra.ph (images/webp only). The previous Uguu
+      // fallback is dead (audit 2026-12-12) and has been removed.
+      if (!finalUrl && ['.jpg', '.jpeg', '.png', '.webp'].includes(ext.toLowerCase())) {
         const tempDir = path.join(__dirname, '../temp');
         if (!fs.existsSync(tempDir)) fs.mkdirSync(tempDir, { recursive: true });
         const tempPath = path.join(tempDir, `${Date.now()}${ext}`);
         fs.writeFileSync(tempPath, buffer);
 
         try {
-          if (['.jpg', '.jpeg', '.png'].includes(ext.toLowerCase())) {
-            try {
-              finalUrl = await TelegraPh(tempPath);
-              provider = 'Telegraph';
-            } catch {
-              const resUgu = await UploadFileUgu(tempPath);
-              finalUrl = typeof resUgu === 'string' ? resUgu : resUgu?.url;
-              provider = 'Uguu';
-            }
-          } else {
-            const resUgu = await UploadFileUgu(tempPath);
-            finalUrl = typeof resUgu === 'string' ? resUgu : resUgu?.url;
-            provider = 'Uguu';
-          }
+          finalUrl = await TelegraPh(tempPath);
+          provider = 'Telegraph';
+        } catch (telegraphErr) {
+          console.warn('Telegraph upload failed:', telegraphErr.message);
         } finally {
           try {
             if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
@@ -135,7 +126,7 @@ module.exports = {
       }
 
       if (!finalUrl || typeof finalUrl !== 'string' || !finalUrl.startsWith('http')) {
-        throw new Error('All upload providers failed');
+        throw new Error('Upload failed: Catbox is unreachable and no other host is available for this file type. Please try again later.');
       }
 
       const sizeMB = (buffer.length / 1024 / 1024).toFixed(2);

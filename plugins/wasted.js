@@ -34,7 +34,7 @@ module.exports = {
       }
       const wastedResponse = await axios.get(
         `https://some-random-api.com/canvas/overlay/wasted?avatar=${encodeURIComponent(profilePic)}`,
-        { responseType: 'arraybuffer' }
+        { responseType: 'arraybuffer', timeout: 30000 }
       );
       await sock.sendMessage(chatId, {
         image: Buffer.from(wastedResponse.data),

@@ -1,5 +1,8 @@
-// Lazy-loaded: const axios = require('axios');
+const { HTTP_TIMEOUT_LONG } = require('../lib/apiUtils');
 
+// RDAP (the official WHOIS successor, free, no key) via the rdap.org
+// bootstrap redirector; the previous discardapi backend is down (503).
+// Note: some ccTLDs have no RDAP server and will return a clear error.
 module.exports = {
   command: 'whois',
   aliases: ['domaininfo'],
@@ -16,53 +19,52 @@ module.exports = {
       return await sock.sendMessage(chatId, { text: '*Provide a domain.*\nExample: .whois google.com' }, { quoted: message });
     }
 
-    domain = domain.replace(/^https?:\/\//i, '');
+    domain = domain.replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) {
+      return await sock.sendMessage(chatId, { text: '❌ Invalid domain provided.' }, { quoted: message });
+    }
 
     try {
-      if (!/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(domain)) {
-        return await sock.sendMessage(chatId, { text: '❌ Invalid domain provided.' }, { quoted: message });
+      const { data } = await axios.get(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
+        timeout: HTTP_TIMEOUT_LONG,
+        headers: {
+          // rdap.org rejects generic HTTP-client user agents.
+          'User-Agent': 'PGWIZ-MD/5.2 (WhatsApp bot; whois command)',
+          Accept: 'application/rdap+json'
+        }
+      });
+
+      const eventDate = (action) =>
+        data.events?.find((e) => e.eventAction === action)?.eventDate || 'N/A';
+      const registrarEntity = (data.entities || []).find((e) => (e.roles || []).includes('registrar'));
+      let registrarName = 'N/A';
+      const vcard = registrarEntity?.vcardArray?.[1];
+      if (Array.isArray(vcard)) {
+        const fn = vcard.find((entry) => entry[0] === 'fn');
+        if (fn) registrarName = fn[3];
       }
-
-      const apiUrl = `https://discardapi.dpdns.org/api/tools/whois?apikey=guru&domain=${encodeURIComponent(domain)}`;
-
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
-
-      if (!data?.status || !data.result?.domain) {
-        return await sock.sendMessage(chatId, { text: '❌ Could not fetch WHOIS information.' }, { quoted: message });
-      }
-
-      const { domain: dom, registrar, registrant, technical } = data.result;
+      const nameServers = (data.nameservers || []).map((ns) => ns.ldhName).filter(Boolean);
 
       const text =
-        `🌐 *WHOIS Information*\n\n` +
-        `• Domain: ${dom.domain}\n` +
-        `• Name: ${dom.name}\n` +
-        `• Extension: .${dom.extension}\n` +
-        `• WHOIS Server: ${dom.whois_server}\n` +
-        `• Status: ${dom.status.join(', ')}\n` +
-        `• Name Servers: ${dom.name_servers.join(', ')}\n` +
-        `• Created: ${dom.created_date_in_time}\n` +
-        `• Updated: ${dom.updated_date_in_time}\n` +
-        `• Expires: ${dom.expiration_date_in_time}\n\n` +
-        `🏢 Registrar: ${registrar.name}\n` +
-        `📞 Phone: ${registrar.phone}\n` +
-        `📧 Email: ${registrar.email}\n` +
-        `🔗 Website: ${registrar.referral_url}\n\n` +
-        `👤 Registrant: ${registrant.organization || 'N/A'}\n` +
-        `🌍 Country: ${registrant.country || 'N/A'}\n` +
-        `📧 Email: ${registrant.email || 'N/A'}\n\n` +
-        `⚙ Technical Email: ${technical.email || 'N/A'}`;
+        `🌐 *WHOIS Information* (via RDAP)\n\n` +
+        `• Domain: ${data.ldhName || domain}\n` +
+        `• Status: ${(data.status || []).join(', ') || 'N/A'}\n` +
+        `• Name Servers: ${nameServers.join(', ') || 'N/A'}\n` +
+        `• Created: ${eventDate('registration')}\n` +
+        `• Updated: ${eventDate('last changed')}\n` +
+        `• Expires: ${eventDate('expiration')}\n\n` +
+        `🏢 Registrar: ${registrarName}`;
 
       await sock.sendMessage(chatId, { text }, { quoted: message });
-
     } catch (error) {
-      console.error('WHOIS plugin error:', error);
-
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. The API may be slow or unreachable.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to fetch WHOIS information.' }, { quoted: message });
+      if (error.response?.status === 404) {
+        return await sock.sendMessage(chatId, {
+          text: `❌ No RDAP record found for *${domain}* (unregistered, or its TLD has no RDAP server).`
+        }, { quoted: message });
       }
+      console.error('WHOIS plugin error:', error.message);
+      await sock.sendMessage(chatId, { text: '❌ Failed to fetch WHOIS information.' }, { quoted: message });
     }
   }
 };

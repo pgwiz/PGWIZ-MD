@@ -1,51 +1,23 @@
-// Lazy-loaded: const fetch = require('node-fetch');
+const { unavailable } = require('../lib/apiUtils');
 
-const BASE = 'https://shizoapi.onrender.com/api/pies';
-const VALID_COUNTRIES = ['china', 'indonesia', 'japan', 'korea', 'hijab'];
-
-async function fetchPiesImageBuffer(country) {
-  const url = `${BASE}/${country}?apikey=shizo`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('image')) throw new Error('API did not return an image');
-  return res.buffer();
-}
-
+// Fail-fast: the sole backend for this command is down (see command audit
+// 2026-12-12) and no verified-alive free replacement exists. Replying
+// immediately beats hanging until an HTTP timeout.
 module.exports = {
   command: 'pies',
   aliases: ['pie'],
   category: 'images',
   description: 'Get a pies image from a specific country',
-  usage: `.pies <country>\nAvailable countries: ${VALID_COUNTRIES.join(', ')}`,
-  async handler(sock, message, args, context = {}) {
-    const fetch = require('node-fetch');
-    const chatId = context.chatId || message.key.remoteJid;
-    const sub = (args[0] || '').toLowerCase();
+  usage: '.pies <country>',
 
-    if (!sub) {
-      await sock.sendMessage(chatId, {
-        text: `Usage: .pies <country>\nCountries: ${VALID_COUNTRIES.join(', ')}`
-      }, { quoted: message });
-      return;
-    }
-    if (!VALID_COUNTRIES.includes(sub)) {
-      await sock.sendMessage(chatId, {
-        text: `Unsupported country: ${sub}. Try one of: ${VALID_COUNTRIES.join(', ')}`
-      }, { quoted: message });
-      return;
-    }
-    try {
-      const imageBuffer = await fetchPiesImageBuffer(sub);
-      await sock.sendMessage(chatId, {
-        image: imageBuffer,
-        caption: `🍰 pies: ${sub}`
-      }, { quoted: message });
-    } catch (err) {
-      console.error('Pies Command Error:', err);
-      await sock.sendMessage(chatId, {
-        text: '❌ Failed to fetch image. Please try again.'
+  async handler(sock, message, args, context = {}) {
+    const chatId = context.chatId || message.key.remoteJid;
+    if (!args?.length) {
+      return await sock.sendMessage(chatId, {
+        text: '*Please provide a country.*\nExample: .pies <country>'
       }, { quoted: message });
     }
+    return unavailable(sock, chatId, message, '.pies',
+      'The image service this command relied on removed this endpoint (HTTP 404), and no verified replacement is available yet.');
   }
 };

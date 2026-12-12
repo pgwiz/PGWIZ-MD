@@ -1,6 +1,7 @@
 // Lazy-loaded: const axios = require('axios');
 const settings = require('../settings');
 const { channelInfo } = require('../lib/messageConfig');
+const { HTTP_TIMEOUT, envKey, missingKey } = require('../lib/apiUtils');
 
 module.exports = {
   command: 'weather',
@@ -22,8 +23,9 @@ module.exports = {
     }
 
     try {
-      const apiKey = '060a6bcfa19809c2cd4d97a212b19273';
-      const response = await axios.get(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&units=metric&appid=${apiKey}`);
+      const apiKey = envKey('OPENWEATHER_API_KEY');
+      if (!apiKey) return missingKey(sock, chatId, message, '.weather', 'OPENWEATHER_API_KEY');
+      const response = await axios.get(`https://api.openweathermap.org/data/2.5/weather?q=${encodeURIComponent(city)}&units=metric&appid=${apiKey}`, { timeout: HTTP_TIMEOUT });
       const weather = response.data;
 
       const weatherText =

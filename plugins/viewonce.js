@@ -64,9 +64,18 @@ module.exports = {
       // If forwarding to owner, get owner JID
       let targetDestination = chatId;
       if (isToOwner) {
-        const ownerNumber = settings.ownerNumber && settings.ownerNumber[0]
-          ? (settings.ownerNumber[0].replace(/[^0-9]/g, '') + '@s.whatsapp.net')
-          : null;
+        const rawOwner = settings.ownerNumber && settings.ownerNumber[0]
+          ? String(settings.ownerNumber[0]).trim()
+          : '';
+        // Owner config may hold a full JID, a phone number, or a LID id
+        // (longer than any phone number). Do not force @s.whatsapp.net onto
+        // a LID id.
+        const ownerDigits = rawOwner.replace(/[^0-9]/g, '');
+        const ownerNumber = rawOwner.includes('@')
+          ? rawOwner
+          : ownerDigits
+            ? ownerDigits + (ownerDigits.length >= 14 ? '@lid' : '@s.whatsapp.net')
+            : null;
 
         if (!ownerNumber) {
           await sock.sendMessage(chatId, {

@@ -18,7 +18,7 @@ module.exports = {
 
     try {
       const url = `https://api.urbandictionary.com/v0/define?term=${encodeURIComponent(query)}`;
-      const { data: json } = await axios.get(url);
+      const { data: json } = await axios.get(url, { timeout: 10000 });
 
       if (!json?.list || json.list.length === 0) {
         return await sock.sendMessage(chatId, { text: '❌ Word not found in the dictionary.' }, { quoted: message });

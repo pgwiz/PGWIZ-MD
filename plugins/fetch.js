@@ -19,7 +19,7 @@ module.exports = {
     try {
       await sock.sendMessage(chatId, { text: '📡 *Fetching data...*' });
       
-      const res = await axios.get(url, { responseType: 'arraybuffer' });
+      const res = await axios.get(url, { responseType: 'arraybuffer', timeout: 30000 });
       const buffer = Buffer.from(res.data, 'binary');
       const type = await fromBuffer(buffer);
 

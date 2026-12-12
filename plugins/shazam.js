@@ -3,11 +3,18 @@ const path = require('path');
 const acrcloud = require('acrcloud');
 const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
-const acr = new acrcloud({
-    host: 'identify-eu-west-1.acrcloud.com',
-    access_key: 'c33c767d683f78bd17d4bd4991955d81',
-    access_secret: 'bvgaIAEtADBTbLwiPGYlxupWqkNGIjT7J9Ag2vIu',
-});
+const { envKey, missingKey } = require('../lib/apiUtils');
+
+function getAcrClient() {
+    const accessKey = envKey('ACR_CLOUD_ACCESS_KEY');
+    const accessSecret = envKey('ACR_CLOUD_ACCESS_SECRET');
+    if (!accessKey || !accessSecret) return null;
+    return new acrcloud({
+        host: process.env.ACR_CLOUD_HOST || 'identify-eu-west-1.acrcloud.com',
+        access_key: accessKey,
+        access_secret: accessSecret
+    });
+}
 
 /* ================= MEDIA HELPERS ================= */
 
@@ -62,6 +69,11 @@ module.exports = {
             const tmpPath = path.join(tmpDir, `${Date.now()}${media.ext}`);
             fs.writeFileSync(tmpPath, buffer);
 
+            const acr = getAcrClient();
+            if (!acr) {
+                try { fs.unlinkSync(tmpPath); } catch (e) {}
+                return missingKey(sock, chatId, message, '.shazam', 'ACR_CLOUD_ACCESS_KEY / ACR_CLOUD_ACCESS_SECRET');
+            }
             const res = await acr.identify(fs.readFileSync(tmpPath));
             fs.unlinkSync(tmpPath);
 

@@ -1,4 +1,5 @@
 const settings = require('../settings');
+const { normalizeJid, resolveParticipantJid } = require('../lib/identity');
 /*****************************************************************************
  *                                                                           *
  *                     Developed By pgwiz                                *
@@ -36,7 +37,23 @@ module.exports = {
     if (parts.length < 3) return await sock.sendMessage(chatId, { text: 'Missing parts. Use: User | Status | Reply' });
 
     const [user, statusText, replyText] = parts;
-    const jid = user.replace('@', '') + '@s.whatsapp.net';
+    // Prefer the actual mentioned JID (may be a LID); a typed number is a
+    // phone number, resolved against group participants when possible.
+    const mentioned = message.message?.extendedTextMessage?.contextInfo?.mentionedJid?.[0];
+    let jid = mentioned ? normalizeJid(mentioned) : null;
+    if (!jid) {
+      const digits = user.replace(/[^0-9]/g, '');
+      jid = digits ? `${digits}@s.whatsapp.net` : null;
+      if (jid && chatId.endsWith('@g.us')) {
+        try {
+          const metadata = await sock.groupMetadata(chatId);
+          jid = resolveParticipantJid(jid, metadata.participants || []);
+        } catch (e) {}
+      }
+    }
+    if (!jid) {
+      return await sock.sendMessage(chatId, { text: '❌ Could not resolve that user. Mention them with @.' });
+    }
 
     try {
       await sock.sendMessage(chatId, { 
