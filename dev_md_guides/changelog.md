@@ -1,5 +1,20 @@
 # Changelog (dev_md_guides)
 
+## muse/sqlite-sessionnotfound — 2026-12-12
+
+ROOT CAUSE of "All encryptions failed / SessionNotFound" on every device:
+Baileys 7 stores Signal sessions in the legacy record format where
+`ephemeralKeyPair.pubKey/privKey` are base64 STRINGS (as useMultiFileAuthState
+round-trips them). `normalizeBinaryFields` in sqliteAuthState converted them
+to Buffers — mutating the cacheable store's in-memory object in place on
+`keys.set`, and again on `keys.get` and in the Mongo mirror sync — so
+libsignal rejected every session. A file store sent fine; SQLite+Mongo never
+could. Fix: `session`/`sender-key` values pass through verbatim (BufferJSON
+only) in SQLite get/set and Mongo sync; `repairLegacyRecordBuffers` heals
+already-corrupted rows on read. Reproduced locally (inject+encrypt failed
+before, passes after; corrupted DB heals). Tests: sqlite-session-store 3/3,
+targeted 33/33.
+
 ## muse/purge-old-session-stores — 2026-12-12
 
 Old session stores are now PURGED (deleted) before connecting, per user
