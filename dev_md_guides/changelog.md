@@ -109,3 +109,20 @@ Custom Baileys library on pinned upstream 7.2.1.
   it verbatim (zero behaviour change); `lib/baileys/*.js` are now thin
   re-export shims. Core requires (index, multi-session, isOwner) point at
   lib/customBaileys.js. Same principle to apply to litrop later.
+
+## muse/koyeb-fresh-session (2026-12-12)
+- Koyeb still "All encryptions failed" + 440s after PR #13/#14 while a
+  fresh creds-only store with the same session sent fine locally. Cause:
+  Mongo mirror scope is per-account, so Signal keys from a dead pairing /
+  overlapping instance hydrated over the fresh pairing (legacy untagged
+  keys had no pairing check at all).
+- Fix: mirrored keys are pairing-tagged (hash of identity fingerprint);
+  hydration only accepts keys tagged for the current pairing, untagged/
+  legacy keys are skipped (creds-only start re-asserts sessions safely).
+  Mongo creds with unknown fingerprint are no longer adopted.
+- `FORCE_FRESH_SESSION=1`: always re-download creds from SESSION_ID,
+  clear persisted Signal keys, skip Mongo hydration (creds-only boot).
+- Boot logs: `[BOOT] commit=...` marker + `[AUTH] boot store source=...
+  signalKeys=... pairingTag=...` so Koyeb logs prove build + store state.
+- NOTE: every merge redeploys Koyeb; old+new instance overlap during
+  deploy causes transient 440 conflict. Merge once, then leave it alone.
