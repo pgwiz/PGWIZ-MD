@@ -4,7 +4,8 @@
 - 227 plugins (`plugins/*.js`), prefix commands, owner/admin/group gates in
   `lib/messageHandler.js`, hot-reload via `lib/commandHandler.js`.
 - Status shield + autostatus, native-flow buttons/ButtonV2, rich messages,
-  newsletter helpers, rentbot clones, web panel (`lib/server.js`).
+  newsletter helpers, rentbot clones, status page only (`lib/server.js`:
+  `/`, `/ping`, `/health`, `/healthz`; no panel/dashboard/telemetry/logs).
 
 ## Custom Baileys library (`lib/baileys/`, see its README)
 - Pinned upstream Baileys 7.2.1, loaded via one `require(esm)` choke point.

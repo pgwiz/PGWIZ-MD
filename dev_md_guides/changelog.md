@@ -1,5 +1,21 @@
 # Changelog (dev_md_guides)
 
+## muse/cleanup-logs-dashboard-telemetry — 2026-12-12
+
+Owner request: things work, strip the extras. Removed log endpoints
+(`/logs`, `/debug/logs`, `/api/logs`), the vlog ring buffer
+(`lib/vlog.js`), Mongo log/telemetry collection (`lib/mongoLogger.js`:
+console capture, lifecycle telemetry, Baileys pino-to-Mongo, bot_logs),
+the bot control/dashboard UI (`/panel`, `/api/panel/data|action`,
+temp access-key issuance, `.getcode` plugin), the telemetry console
+(`/debug`, `/status-lids`, `/dev-status`, `/dev-probe`), autostatus
+stats/history/LID-discovery collection + `getStatusDebugInfo`, and the
+`liveStatusEvents` ring. Kept: status page `/`, `/ping`, `/health`,
+`/healthz`, bot/autostatus/statusmention, customBaileys fixes, session
+loading/auth purge/encryption recovery (Bad-MAC auto-repair kept, now
+plain console warn), and the authenticated multi-session `/api/sessions`
+API (env key via checkAuth; no temp keys). Normal console logging kept.
+
 ## muse/sqlite-sessionnotfound — 2026-12-12
 
 ROOT CAUSE of "All encryptions failed / SessionNotFound" on every device:

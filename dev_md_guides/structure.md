@@ -26,7 +26,7 @@ lib/
   messageHandler(_raw).js      dispatch + gates
   commandHandler.js            plugin registry / hot-reload
   lightweight_store.js         message/contact/settings store
-  server.js                    HTTP panel + /health + /healthz
+  server.js                    status page (/) + /ping + /health + /healthz only
   isOwner.js / isAdmin.js      identity gates (LID-aware)
 plugins/*.js                   227 commands, one per file
 tests/*.test.js                node:test unit + stream-error simulations
