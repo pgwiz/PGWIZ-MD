@@ -37,3 +37,13 @@ Custom Baileys library on pinned upstream 7.2.1.
 - Tests: `npm test` runs 36 unit/simulation tests (taxonomy, backoff,
   connection manager, version resolver, identity, atomic/scoped auth,
   health, enhance shield/buttons). Previously `npm test` exited 1.
+
+## muse/free-providers (2026-12-12)
+- Rescued all 16 fail-fast commands on genuinely free providers (no paid
+  keys): stalk suite via public profile pages (TikTok/X/Telegram/Threads/
+  Pinterest), .pies via Wikimedia Commons/Openverse, .seo local analysis,
+  .scloud via SoundCloud search page + oEmbed, downloaders via public
+  preview media (og:video/og:image) with free Openverse CC fallback for
+  bot-blocked stock sites, .sora via Pollinations free image + local ffmpeg
+  animation (true text-to-video if free POLLINATIONS_API_KEY is set).
+- New lib/freeProviders.js; tests 41/41.
