@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { downloadContentFromMessage } = require('../lib/baileys/loader');
+// Lazy baileys/loader (see antidelete): only on media download.
 const store = require('../lib/lightweight_store');
 
 const MONGO_URL = process.env.MONGO_URL;
@@ -181,6 +181,7 @@ async function setMentionCommand(sock, chatId, message, isOwner) {
             const media = qMsg[dataType];
             if (!media) throw new Error('No media');
             const kind = type === 'sticker' ? 'sticker' : type;
+            const { downloadContentFromMessage } = require('../lib/baileys/loader');
             const stream = await downloadContentFromMessage(media, kind);
             const chunks = [];
             for await (const chunk of stream) chunks.push(chunk);

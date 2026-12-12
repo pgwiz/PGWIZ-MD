@@ -1,10 +1,22 @@
 const fs = require('fs');
 const path = require('path');
-const { downloadContentFromMessage } = require('../lib/baileys/loader');
+// Lazy: baileys/loader pulls the whole Baileys library (~1.6s, ~49MB);
+// only needed when an antidelete media download actually happens.
 const { writeFile } = require('fs/promises');
+const { pipeline } = require('stream/promises');
+const { createWriteStream } = require('fs');
 const store = require('../lib/lightweight_store');
 
 const messageStore = new Map();
+const MAX_STORED_MESSAGES = 1000;
+
+// Stream media straight to disk (previously Buffer.concat in a loop:
+// O(n^2) copying and the whole file held in RAM).
+async function downloadToFile(mediaMessage, type, destPath) {
+    const { downloadContentFromMessage } = require('../lib/baileys/loader');
+    const stream = await downloadContentFromMessage(mediaMessage, type);
+    await pipeline(stream, createWriteStream(destPath));
+}
 const CONFIG_PATH = path.join(__dirname, '../data/antidelete.json');
 const TEMP_MEDIA_DIR = path.join(__dirname, '../tmp');
 
@@ -60,14 +72,19 @@ const cleanTempFolderIfLarge = () => {
 
 setInterval(cleanTempFolderIfLarge, 60 * 1000);
 
+let _configCache = null;
+let _configMtimeMs = 0;
 async function loadAntideleteConfig() {
     try {
         if (HAS_DB) {
             const config = await store.getSetting('global', 'antidelete');
             return config || { enabled: false };
         } else {
-            if (!fs.existsSync(CONFIG_PATH)) return { enabled: false };
-            return JSON.parse(fs.readFileSync(CONFIG_PATH));
+            const stat = fs.statSync(CONFIG_PATH);
+            if (_configCache && stat.mtimeMs === _configMtimeMs) return _configCache;
+            _configCache = JSON.parse(fs.readFileSync(CONFIG_PATH));
+            _configMtimeMs = stat.mtimeMs;
+            return _configCache;
         }
     } catch {
         return { enabled: false };
@@ -106,24 +123,14 @@ async function storeMessage(sock, message) {
             if (viewOnceContainer.imageMessage) {
                 mediaType = 'image';
                 content = viewOnceContainer.imageMessage.caption || '';
-                const stream = await downloadContentFromMessage(viewOnceContainer.imageMessage, 'image');
-                let buffer = Buffer.from([]);
-                for await (const chunk of stream) {
-                    buffer = Buffer.concat([buffer, chunk]);
-                }
                 mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.jpg`);
-                await writeFile(mediaPath, buffer);
+                await downloadToFile(viewOnceContainer.imageMessage, 'image', mediaPath);
                 isViewOnce = true;
             } else if (viewOnceContainer.videoMessage) {
                 mediaType = 'video';
                 content = viewOnceContainer.videoMessage.caption || '';
-                const stream = await downloadContentFromMessage(viewOnceContainer.videoMessage, 'video');
-                let buffer = Buffer.from([]);
-                for await (const chunk of stream) {
-                    buffer = Buffer.concat([buffer, chunk]);
-                }
                 mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.mp4`);
-                await writeFile(mediaPath, buffer);
+                await downloadToFile(viewOnceContainer.videoMessage, 'video', mediaPath);
                 isViewOnce = true;
             }
         } else if (message.message?.conversation) {
@@ -133,45 +140,31 @@ async function storeMessage(sock, message) {
         } else if (message.message?.imageMessage) {
             mediaType = 'image';
             content = message.message.imageMessage.caption || '';
-            const stream = await downloadContentFromMessage(message.message.imageMessage, 'image');
-            let buffer = Buffer.from([]);
-            for await (const chunk of stream) {
-                buffer = Buffer.concat([buffer, chunk]);
-            }
             mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.jpg`);
-            await writeFile(mediaPath, buffer);
+                await downloadToFile(message.message.imageMessage, 'image', mediaPath);
         } else if (message.message?.stickerMessage) {
             mediaType = 'sticker';
-            const stream = await downloadContentFromMessage(message.message.stickerMessage, 'sticker');
-            let buffer = Buffer.from([]);
-            for await (const chunk of stream) {
-                buffer = Buffer.concat([buffer, chunk]);
-            }
             mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.webp`);
-            await writeFile(mediaPath, buffer);
+                await downloadToFile(message.message.stickerMessage, 'sticker', mediaPath);
         } else if (message.message?.videoMessage) {
             mediaType = 'video';
             content = message.message.videoMessage.caption || '';
-            const stream = await downloadContentFromMessage(message.message.videoMessage, 'video');
-            let buffer = Buffer.from([]);
-            for await (const chunk of stream) {
-                buffer = Buffer.concat([buffer, chunk]);
-            }
             mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.mp4`);
-            await writeFile(mediaPath, buffer);
+                await downloadToFile(message.message.videoMessage, 'video', mediaPath);
         } else if (message.message?.audioMessage) {
             mediaType = 'audio';
             const mime = message.message.audioMessage.mimetype || '';
             const ext = mime.includes('mpeg') ? 'mp3' : (mime.includes('ogg') ? 'ogg' : 'mp3');
-            const stream = await downloadContentFromMessage(message.message.audioMessage, 'audio');
-            let buffer = Buffer.from([]);
-            for await (const chunk of stream) {
-                buffer = Buffer.concat([buffer, chunk]);
-            }
             mediaPath = path.join(TEMP_MEDIA_DIR, `${messageId}.${ext}`);
-            await writeFile(mediaPath, buffer);
+                await downloadToFile(message.message.audioMessage, 'audio', mediaPath);
         }
 
+        if (messageStore.size >= MAX_STORED_MESSAGES) {
+            const oldest = messageStore.keys().next().value;
+            const evicted = messageStore.get(oldest);
+            if (evicted?.mediaPath) { try { fs.unlinkSync(evicted.mediaPath); } catch {} }
+            messageStore.delete(oldest);
+        }
         messageStore.set(messageId, {
             content,
             mediaType,
