@@ -248,6 +248,9 @@ console.warn = (...args) => {
 };
 
 
+// Re-install log ring AFTER console overrides above, else /logs misses
+// BOOT/AUTH/recovery lines (overrides call pre-vlog originals).
+try { require('./lib/vlog').install(); } catch {}
 require('./config');
 require('./settings');
 
