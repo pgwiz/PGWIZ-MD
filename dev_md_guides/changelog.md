@@ -74,3 +74,11 @@ Custom Baileys library on pinned upstream 7.2.1.
   bot-blocked stock sites, .sora via Pollinations free image + local ffmpeg
   animation (true text-to-video if free POLLINATIONS_API_KEY is set).
 - New lib/freeProviders.js; tests 41/41.
+
+## muse/custom-baileys-consolidate (2026-12-12)
+- Owner directive: all fixes not in upstream Baileys live in ONE file,
+  `lib/customBaileys.js`. Consolidated loader/taxonomy/health/atomic/
+  identity/version/encryption-recovery/connection/enhance sections into
+  it verbatim (zero behaviour change); `lib/baileys/*.js` are now thin
+  re-export shims. Core requires (index, multi-session, isOwner) point at
+  lib/customBaileys.js. Same principle to apply to litrop later.

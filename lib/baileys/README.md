@@ -1,5 +1,12 @@
 # PGWIZ custom Baileys library
 
+> **2026-12-12 consolidation:** every non-upstream fix now lives in the
+> single file **`lib/customBaileys.js`** (sections: loader, taxonomy,
+> health, atomic, identity, version, encryption-recovery, connection,
+> enhance). The `lib/baileys/*.js` files are thin re-export shims kept so
+> existing requires keep working. **New fixes go in
+> `lib/customBaileys.js` — nowhere else.**
+
 A package-style layer over **pinned upstream** `@whiskeysockets/baileys`
 (exact version in `package.json` — currently **7.2.1**, verified as npm
 `latest` on 2026-12-12; no `^`, no forks, no git dependencies). It replaces
@@ -19,13 +26,13 @@ inside `node_modules`. Nothing here patches `node_modules`.
 The bot is CommonJS throughout (227 plugins). Least invasive option that
 boots: Node's **`require(esm)`** (unflagged since 22.12; Baileys 7.2.1's
 entry graph has no top-level await — verified by loading it). All Baileys
-access goes through `loader.js`, so if that ever breaks, one file changes
+access goes through the loader section of `lib/customBaileys.js`, so if that ever breaks, one file changes
 (swap to a preloaded dynamic-import cache) instead of 40 call sites.
 Full-ESM conversion was rejected as a huge, risky diff for zero user gain.
 
-## Modules
+## Sections (in lib/customBaileys.js; lib/baileys/<name>.js shims re-export them)
 
-| File | Role |
+| Section | Role |
 |---|---|
 | `loader.js` | Single choke point loading upstream; clear error on old Node |
 | `taxonomy.js` | Stream-error classification + jittered exponential backoff (pure, tested) |

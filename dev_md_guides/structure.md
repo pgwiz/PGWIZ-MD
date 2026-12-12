@@ -3,17 +3,14 @@
 ```
 index_raw.js / index.js        entry (edit _raw, run node build.js)
 lib/
-  baileys/                     custom Baileys library (see its README.md)
-    loader.js                  upstream require(esm) choke point
-    taxonomy.js                stream-error classification + backoff
-    connection.js              reconnect state machine
-    version.js                 WA version resolution (isLatest-checked)
-    identity.js                PN<->LID alias table + sameUser()
-    atomic.js                  atomic writes + scoped Mongo helpers
-    health.js                  WA state behind /health
-    enhance.js                 socket customisations (ex-customBaileys)
-    index.js                   library barrel export
-  customBaileys.js             deprecated re-export shim -> baileys/enhance
+  customBaileys.js             THE custom Baileys file: ALL non-upstream
+                              fixes in sections (loader, taxonomy, health,
+                              atomic, identity, version,
+                              encryption-recovery, connection, enhance).
+                              New Baileys fixes go HERE only.
+  baileys/                     thin re-export shims -> ../customBaileys
+                              sections (compat for existing requires);
+                              README.md documents the layer
   multi/                       multi-session manager (docs/MULTI-SESSION.md)
     config.js                  session config validation + env parsing
     authStore.js               per-session isolated atomic auth store
