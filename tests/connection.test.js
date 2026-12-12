@@ -21,21 +21,21 @@ function harness(opts = {}) {
     return { mgr, calls, timers, fireTimers };
 }
 
-test('440 duplicate instance: stands down, no reconnect, exits 0, auth kept', async () => {
+test('440 duplicate instance: stands down, stays alive, no reconnect, auth kept', async () => {
     const { mgr, calls, timers } = harness();
     const d = await mgr.onClose({ statusCode: 440, message: 'conflict' });
     assert.strictEqual(d.action, 'terminal');
-    assert.deepStrictEqual(calls.exit, [0]);
+    assert.deepStrictEqual(calls.exit, []); // stay-up default: exit+restart loop kills session
     assert.strictEqual(calls.clearAuth, 0);
     assert.strictEqual(timers.filter(t => !t.cancelled).length, 0);
     assert.ok(calls.logs.some(l => l.includes('ANOTHER instance')));
 });
 
-test('401 logged out: clears ALL auth, exits, never retries same SESSION_ID', async () => {
+test('401 logged out: clears LOCAL auth only, stays alive, never retries same SESSION_ID', async () => {
     const { mgr, calls } = harness();
     await mgr.onClose({ statusCode: 401, message: 'logged out' });
     assert.strictEqual(calls.clearAuth, 1);
-    assert.deepStrictEqual(calls.exit, [0]);
+    assert.deepStrictEqual(calls.exit, []); // stay-up default: exit+restart loop kills session
     assert.strictEqual(calls.reconnect, 0);
 });
 
@@ -43,7 +43,7 @@ test('403 forbidden: stops without clearing auth', async () => {
     const { mgr, calls } = harness();
     await mgr.onClose({ statusCode: 403 });
     assert.strictEqual(calls.clearAuth, 0);
-    assert.deepStrictEqual(calls.exit, [0]);
+    assert.deepStrictEqual(calls.exit, []); // stay-up default: exit+restart loop kills session
 });
 
 test('WA_TERMINAL_ACTION=stay keeps process up, still no reconnect', async () => {
@@ -108,4 +108,28 @@ test('startup errors use the same backoff (no tight loop)', async () => {
     await mgr.onStartupError(new Error('boom'));
     await mgr.onStartupError(new Error('boom'));
     assert.deepStrictEqual(timers.map(t => t.ms), [2000, 4000]);
+});
+
+test('440 then 401: conflict preceded, so NO auth is cleared at all', async () => {
+    const { mgr, calls } = harness();
+    await mgr.onClose({ statusCode: 440, message: 'conflict' });
+    mgr.terminal = false; // simulate a later close on same manager
+    await mgr.onClose({ statusCode: 401, message: 'logged out' });
+    assert.strictEqual(calls.clearAuth, 0);
+    assert.deepStrictEqual(calls.exit, []);
+    assert.ok(calls.logs.some(l => l.includes('NOT clearing any auth')));
+});
+
+test('encryption recovery: reset + retry once, then propagate', async () => {
+    const { sendWithEncryptionRecovery } = require('../lib/baileys/encryption-recovery');
+    let attempts = 0, deleted = 0, asserted = 0;
+    const sock = { signalRepository: { deleteSession: async () => { deleted++; } },
+                   assertSessions: async () => { asserted++; } };
+    const ok = await sendWithEncryptionRecovery(sock, '2547@s.whatsapp.net', async () => {
+        attempts++; if (attempts === 1) throw new Error('All encryptions failed'); return 'sent';
+    });
+    assert.strictEqual(ok, 'sent'); assert.strictEqual(attempts, 2);
+    assert.strictEqual(deleted, 1); assert.strictEqual(asserted, 1);
+    await assert.rejects(sendWithEncryptionRecovery(sock, '2547@s.whatsapp.net',
+        async () => { throw new Error('All encryptions failed'); }), /encryptions/);
 });
