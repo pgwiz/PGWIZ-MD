@@ -286,7 +286,7 @@ const { ConnectionManager } = require('./lib/customBaileys');
 const { WaVersionResolver } = require('./lib/customBaileys');
 const { setWaState } = require('./lib/customBaileys').health;
 const { getDefaultAliasStore } = require('./lib/customBaileys');
-const { clearLocalAuthStores, flushAuthMirror } = require('./lib/sqliteAuthState');
+const { purgeCurrentSessionStores, forceFreshSessionLogValue, flushAuthMirror } = require('./lib/sqliteAuthState');
 const lidAliases = getDefaultAliasStore();
 const NodeCache = require("node-cache");
 const pino = require("pino");
@@ -533,7 +533,7 @@ async function initializeSession() {
     }
 }
 
-printLog('info', `[BOOT] commit=${process.env.KOYEB_GIT_SHA || process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || process.env.SOURCE_COMMIT || 'unknown'} node=${process.version} forceFreshSession=${process.env.FORCE_FRESH_SESSION || 'off'} mongo=${Boolean(process.env.MONGO_URL || process.env.MONGODB_URI)} sessionIdSet=${Boolean(process.env.SESSION_ID)}`);
+printLog('info', `[BOOT] commit=${process.env.KOYEB_GIT_SHA || process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || process.env.SOURCE_COMMIT || 'unknown'} node=${process.version} FORCE_FRESH_SESSION=${forceFreshSessionLogValue()} mongo=${Boolean(process.env.MONGO_URL || process.env.MONGODB_URI)} sessionIdSet=${Boolean(process.env.SESSION_ID)}`);
 if (!server.listening) {
     server.listen(PORT, '0.0.0.0', () => {
         printLog('success', `Server listening on 0.0.0.0:${PORT}`);
@@ -560,8 +560,8 @@ const waVersionResolver = new WaVersionResolver({
 const connectionManager = new ConnectionManager({
     reconnect: () => { startPgwizDev().catch(err => printLog('error', `Reconnect failed: ${err.message}`)); },
     clearAuth: async (decision) => {
-        await clearLocalAuthStores(`terminal-${decision.code}`);
-        printLog('warning', 'LOCAL auth cleared only (session dir + SQLite); shared/Mongo mirror untouched so a legitimate instance keeps its session.');
+        await purgeCurrentSessionStores(`terminal-${decision.code}`);
+        printLog('warning', 'Purged this number\'s session stores (Mongo mirror + SQLite + session dir); other sessions untouched.');
     },
     log: (level, msg) => printLog(level === 'connection' ? 'connection' : level, msg)
 });
@@ -1255,7 +1255,7 @@ async function startPgwizDev() {
                 if (isKeyCorruption && badMacRepairs < 1 && statusCode !== 440) {
                     badMacRepairs += 1;
                     printLog('warning', '[AUTO-REPAIR] Corrupted key material detected. Clearing ALL auth stores for clean recovery (once per boot)...');
-                    await clearLocalAuthStores('key-corruption').catch(() => {});
+                    await purgeCurrentSessionStores('key-corruption').catch(() => {});
                     if (process.env.SESSION_ID) {
                         await initializeSession().catch(() => false);
                     }

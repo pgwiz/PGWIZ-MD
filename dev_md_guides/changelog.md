@@ -1,5 +1,18 @@
 # Changelog (dev_md_guides)
 
+## muse/purge-old-session-stores — 2026-12-12
+
+Old session stores are now PURGED (deleted) before connecting, per user
+directive: on boot, if FORCE_FRESH_SESSION=1, the downloaded session file's
+pairing differs from SQLite, the stored pairing is unknown, or the Mongo
+mirror belongs to an unknown/different pairing, delete this number's Mongo
+mirror docs (meId/scope-scoped only) and SQLite auth rows, log
+`[AUTH] purged mongo=X sqlite=Y`, then connect creds-only from the fresh
+download. Normal restart (same pairing everywhere) never purges. 401 logout
+purges this number's Mongo+SQLite+session dir (440-preceded 401 still clears
+nothing — legitimate holder protection). Boot logs now print explicit
+`FORCE_FRESH_SESSION=1` or `=0/unset`. Tests: session-purge 5/5, full 78/78.
+
 ## muse/local-session-test — 2026-12-12
 
 Local live-session test (user-supplied SESSION_ID, transient, wiped after):
