@@ -133,3 +133,19 @@ test('encryption recovery: reset + retry once, then propagate', async () => {
     await assert.rejects(sendWithEncryptionRecovery(sock, '2547@s.whatsapp.net',
         async () => { throw new Error('All encryptions failed'); }), /encryptions/);
 });
+
+test('encryption recovery: self-send resets PN and LID sessions', async () => {
+    const { sendWithEncryptionRecovery } = require('../lib/baileys/encryption-recovery');
+    let deletedJids = null, assertedJids = null, attempts = 0;
+    const sock = {
+        user: { id: '254700000000:12@s.whatsapp.net', lid: '123456789:12@lid' },
+        signalRepository: { deleteSession: async (jids) => { deletedJids = jids; } },
+        assertSessions: async (jids) => { assertedJids = jids; }
+    };
+    const ok = await sendWithEncryptionRecovery(sock, '254700000000@s.whatsapp.net', async () => {
+        attempts++; if (attempts === 1) throw new Error('All encryptions failed'); return 'sent';
+    });
+    assert.strictEqual(ok, 'sent');
+    assert.deepStrictEqual(deletedJids.sort(), ['123456789@lid', '254700000000@s.whatsapp.net']);
+    assert.deepStrictEqual(assertedJids.sort(), ['123456789@lid', '254700000000@s.whatsapp.net']);
+});
