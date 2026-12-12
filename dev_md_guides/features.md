@@ -15,7 +15,22 @@
 - Atomic creds persistence, scoped Mongo auth mirror, clear-all-stores.
 - Real `/health` readiness + `/healthz` liveness, SIGTERM graceful shutdown.
 
+## Multi-session manager (`lib/multi/`, docs/MULTI-SESSION.md)
+- Opt-in `MULTI_SESSION=true`: several numbers, one deployment. Per-session
+  isolated auth (`sessions/<id>/`), own connection manager/backoff/taxonomy,
+  terminal session stands down alone with alert; others keep running.
+- Registry restore on startup, graceful SIGTERM stop-all, max-session /
+  queue / rate / RSS guards, per-session prefix/owners/enabled commands.
+- `.sessions` owner commands + authenticated `/api/sessions` API +
+  `/health/sessions`. Shard across deployments; never duplicate a session.
+
 ## Env switches (new/changed)
+- `MULTI_SESSION=true` — enable multi-session mode (default off).
+- `MAX_SESSIONS` (5), `SESSIONS_JSON`, `SESSIONS_DIR`,
+  `SESSIONS_REGISTRY_FILE`, `SESSION_RATE_PER_MINUTE` (30),
+  `SESSION_RATE_BURST` (10), `SESSION_MAX_QUEUE` (100),
+  `SESSION_CONCURRENCY` (4), `SESSION_START_STAGGER_MS` (1500),
+  `MAX_RSS_MB` (0=off).
 - `WA_TERMINAL_ACTION=exit|stay` (default exit) — terminal disconnect action.
 - `WA_VERSION=2.3000.<rev>` — pin announced WA version (normally unset).
 - `LEGACY_STATUS_ACK=true` — re-enable legacy CB:status ack hook (default off).

@@ -1,5 +1,32 @@
 # Changelog (dev_md_guides)
 
+## muse/multi-session-manager — 2026-12-12
+
+Several WhatsApp numbers from one deployment, opt-in (`MULTI_SESSION=true`);
+single-session default behaves exactly as before.
+
+- New `lib/multi/`: config (validation, env), per-session isolated auth
+  stores (`sessions/<id>/`, atomic writes, scoped clear on 401/500 only),
+  registry (config-only, atomic, startup restore), BotSession (own
+  ConnectionManager on custom Baileys lib — terminal 440/401/403 stands
+  that session down with alert, never exits/kills neighbours; own bounded
+  queue + outbound token bucket), manager (max sessions, RSS guard,
+  staggered restore, graceful stopAll, aggregate health, admin commands),
+  HTTP routes, real socket factory (lazy Baileys load).
+- Per-session config: prefixes, owner numbers, enabled/disabled commands,
+  display name, pairing number — enforced in messageHandler via
+  `sock.__pgwizSessionConfig` (absent in single mode = global settings).
+- Admin: `.sessions list|add|remove|restart|stop|pair` (owner-only plugin),
+  authenticated `/api/sessions` CRUD + pair, public `/health/sessions`;
+  `/health` aggregates in multi mode. Pairing codes never logged/persisted.
+- `ConnectionManager` gained an `onState` health sink (default: global
+  /health state, unchanged) so sessions don't overwrite each other's health.
+- Deployment guidance `docs/MULTI-SESSION.md`: one deployment owns its
+  sessions, scale by sharding, NEVER same session on two deployments (440),
+  replicas=1, persistent volume required for sessions/ + registry.
+- Tests: +12 mock-socket tests (isolation under 440/401/403, registry CRUD/
+  restore, auth isolation, admin commands, limits, HTTP, shutdown).
+
 ## muse/custom-baileys-library — 2026-12-12
 
 Custom Baileys library on pinned upstream 7.2.1.

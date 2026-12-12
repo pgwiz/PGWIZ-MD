@@ -30,3 +30,10 @@
   `AUTO_CHANNEL_BUTTON=false` before deeper surgery.
 - Session files are secrets: never commit/print `session/`, creds, or
   SESSION_ID values. `.dockerignore` + `.gitignore` guard both.
+
+- **Multi-session ownership:** one deployment owns its sessions; scale by
+  sharding numbers across deployments, replicas exactly 1, rolling deploys
+  must not overlap. Same session on two deployments = 440 stand-down.
+  `sessions/` + registry need a persistent volume on Koyeb/Render or every
+  redeploy re-pairs every number. Multi auth is `sessions/<id>/` (not the
+  legacy `session/`+SQLite); moving a number over pairs fresh by default.
