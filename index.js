@@ -1129,15 +1129,19 @@ async function startPgwizDev() {
                 }
 
                 const sendStartupMsg = process.env.STARTUP_MESSAGE !== 'false' && process.env.SEND_STARTUP_MESSAGE !== 'false';
-                if (sendStartupMsg && !global.hasSentStartupNotification) {
-                    global.hasSentStartupNotification = true;
+                if (sendStartupMsg && !global.hasSentStartupNotification && (global.startupNotificationAttempts || 0) < 3) {
+                    global.startupNotificationAttempts = (global.startupNotificationAttempts || 0) + 1;
                     try {
                         const botNumber = pgwizSocket.user.id.split(':')[0] + '@s.whatsapp.net';
                         const ghostStatus = (ghostMode && ghostMode.enabled) ? '\n👻 Stealth Mode: ACTIVE' : '';
 
+                        // Plain text to self: no auto channel button (native-flow
+                        // relay to own devices is the encryption-failure path).
                         await pgwizSocket.sendMessage(botNumber, {
-                            text: `🤖 ${settings.botName || 'PGWIZ-MD'} Connected Successfully!\n\n⏰ Time: ${new Date().toLocaleString()}\n✅ Status: Online and Ready!${ghostStatus}\n\n✅ Make sure to join our official channel:`
+                            text: `🤖 ${settings.botName || 'PGWIZ-MD'} Connected Successfully!\n\n⏰ Time: ${new Date().toLocaleString()}\n✅ Status: Online and Ready!${ghostStatus}\n\n✅ Make sure to join our official channel:`,
+                            noButton: true
                         });
+                        global.hasSentStartupNotification = true;
 
                         // --- Startup debug: send quick health-check to primary owner once per boot ---
                         try {
