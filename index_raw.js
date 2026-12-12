@@ -161,7 +161,7 @@ const shouldSuppress = (args) => {
 const mongoLogger = require('./lib/mongoLogger');
 try {
     let baileysVer = 'unknown';
-    try { baileysVer = require('./lib/baileys/loader').baileysVersion(); } catch {}
+    try { baileysVer = require('./lib/customBaileys').baileysVersion(); } catch {}
     mongoLogger.telemetry('boot', {
         nodeVersion: process.version,
         platform: process.platform,
@@ -281,11 +281,11 @@ const {
     proto,
     makeCacheableSignalKeyStore,
     delay
-} = require('./lib/baileys/loader');
-const { ConnectionManager } = require('./lib/baileys/connection');
-const { WaVersionResolver } = require('./lib/baileys/version');
-const { setWaState } = require('./lib/baileys/health');
-const { getDefaultAliasStore } = require('./lib/baileys/identity');
+} = require('./lib/customBaileys').loader;
+const { ConnectionManager } = require('./lib/customBaileys');
+const { WaVersionResolver } = require('./lib/customBaileys');
+const { setWaState } = require('./lib/customBaileys').health;
+const { getDefaultAliasStore } = require('./lib/customBaileys');
 const { clearAllAuthStores, flushAuthMirror } = require('./lib/sqliteAuthState');
 const lidAliases = getDefaultAliasStore();
 const NodeCache = require("node-cache");
@@ -297,7 +297,7 @@ const { join } = require('path');
 
 const store = require('./lib/lightweight_store');
 const SaveCreds = require('./lib/session');
-const { decorateSocket } = require('./lib/baileys/enhance');
+const { decorateSocket } = require('./lib/customBaileys');
 const { app, server, PORT } = require('./lib/server');
 const { printLog } = require('./lib/print');
 const isOwnerOrSudo = require('./lib/isOwner');
