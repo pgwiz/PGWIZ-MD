@@ -171,3 +171,18 @@ test('encryption recovery: device-level reset + pairing fingerprint', async () =
     assert.strictEqual(samePairing(a, a), true);
     assert.strictEqual(samePairing(a, b), false);
 });
+
+test('encryption recovery: second stage succeeds after stale-store resurrection', async () => {
+    const { sendWithEncryptionRecovery } = require('../lib/baileys/encryption-recovery');
+    let attempts = 0, deleted = 0; const logs = [];
+    const sock = { signalRepository: { deleteSession: async () => { deleted++; } },
+                   assertSessions: async () => {} };
+    const ok = await sendWithEncryptionRecovery(sock, '254700000000@s.whatsapp.net', async () => {
+        attempts++;
+        if (attempts < 3) { const e = new Error('All encryptions failed'); e.data = { firstCause: 'no session', failed: [{ jid: '254700000000:44@s.whatsapp.net', error: 'no session' }] }; throw e; }
+        return 'sent';
+    }, (level, msg) => logs.push(msg));
+    assert.strictEqual(ok, 'sent'); assert.strictEqual(attempts, 3); assert.strictEqual(deleted, 2);
+    assert.ok(logs.some(l => l.includes('stage 2/2')));
+    assert.ok(!logs.join(' ').includes('254700000000'), 'phone digits masked in recovery logs');
+});
