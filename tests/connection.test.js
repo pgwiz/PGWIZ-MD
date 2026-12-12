@@ -149,3 +149,25 @@ test('encryption recovery: self-send resets PN and LID sessions', async () => {
     assert.deepStrictEqual(deletedJids.sort(), ['123456789@lid', '254700000000@s.whatsapp.net']);
     assert.deepStrictEqual(assertedJids.sort(), ['123456789@lid', '254700000000@s.whatsapp.net']);
 });
+
+test('encryption recovery: device-level reset + pairing fingerprint', async () => {
+    const { sendWithEncryptionRecovery } = require('../lib/baileys/encryption-recovery');
+    const { samePairing } = require('../lib/sqliteAuthState');
+    let deletedJids = null, attempts = 0;
+    const sock = {
+        user: { id: '254700000000:12@s.whatsapp.net', lid: '123456789:12@lid' },
+        getUSyncDevices: async () => [{ jid: '254700000000:0@s.whatsapp.net' }, { jid: '123456789:0@lid' }],
+        signalRepository: { deleteSession: async (jids) => { deletedJids = jids; } },
+        assertSessions: async () => {}
+    };
+    const ok = await sendWithEncryptionRecovery(sock, '254700000000@s.whatsapp.net', async () => {
+        attempts++; if (attempts === 1) { const e = new Error('All encryptions failed'); e.data = { firstCause: new Error('no session') }; throw e; } return 'sent';
+    });
+    assert.strictEqual(ok, 'sent');
+    assert.ok(deletedJids.includes('254700000000:0@s.whatsapp.net'));
+    assert.ok(deletedJids.includes('123456789:0@lid'));
+    const a = { signedIdentityKey: { public: Buffer.from('a'.repeat(32)) }, noiseKey: { public: Buffer.from('b'.repeat(32)) } };
+    const b = { signedIdentityKey: { public: Buffer.from('c'.repeat(32)) }, noiseKey: { public: Buffer.from('b'.repeat(32)) } };
+    assert.strictEqual(samePairing(a, a), true);
+    assert.strictEqual(samePairing(a, b), false);
+});

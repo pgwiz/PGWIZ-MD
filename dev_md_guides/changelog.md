@@ -1,5 +1,20 @@
 # Changelog (dev_md_guides)
 
+## muse/regression-self-send — 2026-12-12
+
+Regression hunt: connection-message "All encryptions failed" after re-pair.
+Root cause: pairing-identity blindness — session-file/SQLite/Mongo mismatch
+checks compared only me.id, so a re-pair of the same number (new
+signedIdentityKey/noiseKey) kept stale creds + Signal keys from the dead
+pairing. Baileys 6.7.18->7.2.1 (197a051, PR #2) exposed it; send site and
+customBaileys wrapper were unchanged from pre-PR code.
+- lib/sqliteAuthState.js: credsFingerprint/samePairing; file-vs-SQLite and
+  Mongo hydration reject previous-pairing creds/keys, clear stale scoped
+  mirror, re-sync current pairing.
+- lib/customBaileys.js: encryption recovery resets/asserts per-device
+  sessions (fresh getUSyncDevices), logs firstCause; noButton/useButton
+  stripped before upstream sendMessage.
+
 ## muse/multi-session-manager — 2026-12-12
 
 Several WhatsApp numbers from one deployment, opt-in (`MULTI_SESSION=true`);
