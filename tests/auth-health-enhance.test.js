@@ -55,7 +55,9 @@ test('health reflects WA state: open=200, terminal=503, grace for reconnecting',
 
     health.setWaState('terminal', { terminalAlert: 'x', lastCloseCode: 440 });
     const term = health.getHealth();
-    assert.strictEqual(term.healthy, false);
+    assert.strictEqual(term.healthy, true); // liveness: 503 caused platform restart loop
+    assert.strictEqual(term.status, 'DEGRADED');
+    assert.strictEqual(term.botConnected, false);
     assert.strictEqual(term.lastCloseCode, 440);
 
     health.setWaState('reconnecting');

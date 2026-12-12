@@ -286,7 +286,7 @@ const { ConnectionManager } = require('./lib/baileys/connection');
 const { WaVersionResolver } = require('./lib/baileys/version');
 const { setWaState } = require('./lib/baileys/health');
 const { getDefaultAliasStore } = require('./lib/baileys/identity');
-const { clearAllAuthStores, flushAuthMirror } = require('./lib/sqliteAuthState');
+const { clearLocalAuthStores, flushAuthMirror } = require('./lib/sqliteAuthState');
 const lidAliases = getDefaultAliasStore();
 const NodeCache = require("node-cache");
 const pino = require("pino");
@@ -558,8 +558,8 @@ const waVersionResolver = new WaVersionResolver({
 const connectionManager = new ConnectionManager({
     reconnect: () => { startPgwizDev().catch(err => printLog('error', `Reconnect failed: ${err.message}`)); },
     clearAuth: async (decision) => {
-        await clearAllAuthStores(`terminal-${decision.code}`);
-        printLog('warning', 'Auth cleared from ALL stores (session dir + SQLite + scoped Mongo mirror). Pair fresh; the old SESSION_ID is dead.');
+        await clearLocalAuthStores(`terminal-${decision.code}`);
+        printLog('warning', 'LOCAL auth cleared only (session dir + SQLite); shared/Mongo mirror untouched so a legitimate instance keeps its session.');
     },
     log: (level, msg) => printLog(level === 'connection' ? 'connection' : level, msg)
 });
@@ -1249,7 +1249,7 @@ async function startPgwizDev() {
                 if (isKeyCorruption && badMacRepairs < 1 && statusCode !== 440) {
                     badMacRepairs += 1;
                     printLog('warning', '[AUTO-REPAIR] Corrupted key material detected. Clearing ALL auth stores for clean recovery (once per boot)...');
-                    await clearAllAuthStores('key-corruption').catch(() => {});
+                    await clearLocalAuthStores('key-corruption').catch(() => {});
                     if (process.env.SESSION_ID) {
                         await initializeSession().catch(() => false);
                     }

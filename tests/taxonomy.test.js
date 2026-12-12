@@ -13,8 +13,10 @@ test('terminal codes stop, never reconnect', () => {
 });
 
 test('401 and 500 clear auth; 403/440 do not', () => {
-    assert.strictEqual(classifyDisconnect({ statusCode: 401 }).clearAuth, true);
-    assert.strictEqual(classifyDisconnect({ statusCode: 500 }).clearAuth, true);
+    assert.strictEqual(classifyDisconnect({ statusCode: 401 }).clearAuth, false); // shared auth never cleared
+    assert.strictEqual(classifyDisconnect({ statusCode: 500 }).clearAuth, false);
+    assert.strictEqual(classifyDisconnect({ statusCode: 401 }).clearLocalAuth, true);
+    assert.strictEqual(classifyDisconnect({ statusCode: 440 }).clearLocalAuth, false);
     assert.strictEqual(classifyDisconnect({ statusCode: 403 }).clearAuth, false);
     assert.strictEqual(classifyDisconnect({ statusCode: 440 }).clearAuth, false);
 });
