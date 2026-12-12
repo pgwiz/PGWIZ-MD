@@ -23,7 +23,7 @@ module.exports = {
       }
 
       try {
-        const response = await axios.get('https://opentdb.com/api.php?amount=1&type=multiple');
+        const response = await axios.get('https://opentdb.com/api.php?amount=1&type=multiple', { timeout: 10000 });
         const questionData = response.data.results[0];
 
         triviaGames[chatId] = {

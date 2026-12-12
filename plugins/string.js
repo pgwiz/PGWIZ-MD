@@ -1,5 +1,3 @@
-// Lazy-loaded: const axios = require('axios');
-
 module.exports = {
   command: 'string',
   aliases: ['textinfo', 'textstats'],
@@ -8,7 +6,6 @@ module.exports = {
   usage: '.string <text>',
 
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
     const textInput = args?.join(' ')?.trim();
 
@@ -16,32 +13,19 @@ module.exports = {
       return await sock.sendMessage(chatId, { text: '*Provide some text to analyze.*\nExample: .string What is AI' }, { quoted: message });
     }
 
-    try {
-      const apiUrl = `https://discardapi.dpdns.org/api/tools/string?apikey=guru&text=${encodeURIComponent(textInput)}`;
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
+    // Local implementation (discardapi backend is down).
+    const letters = (textInput.match(/\p{L}/gu) || []).length;
+    const digits = (textInput.match(/\p{N}/gu) || []).length;
+    const words = textInput.split(/\s+/).filter(Boolean).length;
+    const reply =
+      `📝 *Text Analysis*\n\n` +
+      `✏️ Text: ${textInput}\n` +
+      `🔠 Letters: ${letters}\n` +
+      `🔢 Digits: ${digits}\n` +
+      `🔣 Characters (including spaces): ${[...textInput].length}\n` +
+      `📄 Words: ${words}\n\n` +
+      `💡 Tip: Keep your text concise for better readability!`;
 
-      if (!data?.status) {
-        return await sock.sendMessage(chatId, { text: '❌ Failed to analyze text.' }, { quoted: message });
-      }
-      
-      const reply = 
-        `📝 *Text Analysis*\n\n` +
-        `✏️ Text: ${textInput}\n` +
-        `🔠 Letters: ${data.letters}\n` +
-        `🔢 Characters (including spaces): ${data.length}\n` +
-        `📄 Words: ${data.words}\n\n` +
-        `💡 Tip: Keep your text concise for better readability!`;
-
-      await sock.sendMessage(chatId, { text: reply }, { quoted: message });
-
-    } catch (error) {
-      console.error('String plugin error:', error);
-
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. Please try again later.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to fetch text information.' }, { quoted: message });
-      }
-    }
+    await sock.sendMessage(chatId, { text: reply }, { quoted: message });
   }
 };

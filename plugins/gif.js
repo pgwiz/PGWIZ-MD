@@ -1,5 +1,6 @@
 // Lazy-loaded: const axios = require('axios');
 const settings = require('../settings');
+const { HTTP_TIMEOUT, envKey, missingKey } = require('../lib/apiUtils');
 
 module.exports = {
   command: 'gif',
@@ -15,10 +16,15 @@ module.exports = {
       await sock.sendMessage(chatId, { text: 'Please provide a search term for the GIF.' }, { quoted: message });
       return;
     }
+    const giphyKey = envKey('GIPHY_API_KEY') || settings.giphyApiKey;
+    if (!giphyKey) {
+      return missingKey(sock, chatId, message, '.gif', 'GIPHY_API_KEY');
+    }
     try {
       const response = await axios.get('https://api.giphy.com/v1/gifs/search', {
+        timeout: HTTP_TIMEOUT,
         params: {
-          api_key: settings.giphyApiKey,
+          api_key: giphyKey,
           q: query,
           limit: 1,
           rating: 'g'

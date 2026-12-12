@@ -1,4 +1,5 @@
 const settings = require('../settings');
+const { normalizeJid, findParticipant } = require('../lib/identity');
 /*****************************************************************************
  *                                                                           *
  *                     Developed By pgwiz                                *
@@ -53,7 +54,10 @@ module.exports = {
                 }
             }
             else if (quotedParticipant) {
-                targetNumber = quotedParticipant.split('@')[0];
+                // Keep the JID exactly as WhatsApp addressed them (may be a
+                // LID); stripping it to digits and re-adding @s.whatsapp.net
+                // would fabricate a phone JID out of a LID number.
+                targetNumber = normalizeJid(quotedParticipant);
             }
         }
 
@@ -77,7 +81,7 @@ module.exports = {
             }, { quoted: message });
         }
 
-        if (!targetNumber.startsWith('1') && !targetNumber.startsWith('2') && !targetNumber.startsWith('3') && 
+        if (!targetNumber.includes('@') && !targetNumber.startsWith('1') && !targetNumber.startsWith('2') && !targetNumber.startsWith('3') && 
             !targetNumber.startsWith('4') && !targetNumber.startsWith('5') && !targetNumber.startsWith('6') && 
             !targetNumber.startsWith('7') && !targetNumber.startsWith('8') && !targetNumber.startsWith('9')) {
             return await sock.sendMessage(chatId, {
@@ -86,15 +90,26 @@ module.exports = {
             }, { quoted: message });
         }
 
-        const targetJid = `${targetNumber}@s.whatsapp.net`;
+        // A typed/vcard number is a phone number; a quoted participant is
+        // already a full JID (phone or LID) and is used as-is.
+        let targetJid = targetNumber.includes('@')
+            ? normalizeJid(targetNumber)
+            : `${targetNumber}@s.whatsapp.net`;
+        const displayNumber = targetJid.split('@')[0];
 
         try {
             const groupMetadata = await sock.groupMetadata(chatId);
-            const participants = groupMetadata.participants.map(p => p.id);
-            
-            if (participants.includes(targetJid)) {
+            const participants = groupMetadata.participants || [];
+
+            // Already a member under any form (phone JID or LID)?
+            const existing = findParticipant(targetJid, participants);
+            if (existing) {
+                targetJid = normalizeJid(existing.id);
+            }
+
+            if (existing) {
                 return await sock.sendMessage(chatId, {
-                    text: `⚠️ *User is already in the group!*\n\n${targetNumber}`,
+                    text: `⚠️ *User is already in the group!*\n\n${displayNumber}`,
                     ...channelInfo
                 }, { quoted: message });
             }
@@ -107,7 +122,7 @@ module.exports = {
 
             if (result[0].status === '200') {
                 await sock.sendMessage(chatId, {
-                    text: `✅ *Successfully added!*\n\n@${targetNumber}`,
+                    text: `✅ *Successfully added!*\n\n@${displayNumber}`,
                     mentions: [targetJid],
                     ...channelInfo
                 }, { quoted: message });

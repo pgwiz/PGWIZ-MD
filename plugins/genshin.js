@@ -1,13 +1,7 @@
-// Lazy-loaded: const axios = require('axios');
+const { HTTP_TIMEOUT_LONG } = require('../lib/apiUtils');
 
-// Utility to decode Unicode escapes
-function decodeUnicode(str) {
-  if (!str) return 'N/A';
-  return str.replace(/\\u[\dA-F]{4}/gi, match =>
-    String.fromCharCode(parseInt(match.replace("\\u", ""), 16))
-  );
-}
-
+// Enka.Network public API (free, no key); the previous discardapi backend
+// is down (503). Only showcase data the player made public is returned.
 module.exports = {
   command: 'genshin',
   aliases: ['genshinimpact', 'gi', 'uid'],
@@ -18,42 +12,47 @@ module.exports = {
   async handler(sock, message, args, context = {}) {
     const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
+    const uid = (args?.[0] || '').replace(/[^0-9]/g, '');
 
-    if (!args.length) {
+    if (!uid) {
       return await sock.sendMessage(chatId, {
-        text: '*Please provide a Genshin UID.*\nExample: .genshin 826401293'
+        text: '*Please provide a Genshin Impact UID.*\nExample: .genshin 618285856'
       }, { quoted: message });
     }
-
-    const uid = args[0];
+    if (!/^\d{9,10}$/.test(uid)) {
+      return await sock.sendMessage(chatId, { text: '❌ Invalid UID. UIDs are 9-10 digits.' }, { quoted: message });
+    }
 
     try {
-      const { data } = await axios.get(`https://discardapi.dpdns.org/api/stalk/genshin`, {
-        params: { apikey: 'guru', text: uid }
+      const { data } = await axios.get(`https://enka.network/api/uid/${uid}/?info`, {
+        timeout: HTTP_TIMEOUT_LONG,
+        headers: { 'User-Agent': 'PGWIZ-MD/5.2 (WhatsApp bot; genshin command)' }
       });
+      const info = data.playerInfo;
+      if (!info) throw new Error('No player info in response');
 
-      if (!data?.result) {
-        return await sock.sendMessage(chatId, { text: '❌ UID not found or invalid.' }, { quoted: message });
-      }
+      const text =
+        `🎮 *Genshin Impact Profile*\n\n` +
+        `👤 Nickname: ${info.nickname || 'N/A'}\n` +
+        `🆔 UID: ${uid}\n` +
+        `⭐ Adventure Rank: ${info.level ?? 'N/A'}\n` +
+        `🌍 World Level: ${info.worldLevel ?? 'N/A'}\n` +
+        `🏆 Achievements: ${info.finishAchievementNum ?? 'N/A'}\n` +
+        `🌀 Abyss: ${info.towerFloorIndex ? `${info.towerFloorIndex}-${info.towerLevelIndex}` : 'N/A'}\n` +
+        `💬 Signature: ${info.signature || 'N/A'}\n` +
+        `🔗 https://enka.network/u/${uid}/`;
 
-      const res = data.result;
-
-      const profile = `
-🎮 *Genshin Impact Player Info* 🎮
-
-👤 *Nickname:* ${decodeUnicode(res.playerInfo?.nickname)}
-⭐ *Adventure Rank:* ${res.playerInfo?.level || 'N/A'}
-🌍 *World Level:* ${res.playerInfo?.worldLevel || 'N/A'}
-📝 *Signature:* ${decodeUnicode(res.playerInfo?.signature)}
-🏆 *Achievements:* ${res.playerInfo?.finishAchievementNum || 'N/A'}
-🗼 *Spiral Abyss:* Floor ${res.playerInfo?.towerFloorIndex || 'N/A'} - Chamber ${res.playerInfo?.towerLevelIndex || 'N/A'}
-`;
-
-      await sock.sendMessage(chatId, { text: profile }, { quoted: message });
-
+      await sock.sendMessage(chatId, { text }, { quoted: message });
     } catch (err) {
-      console.error('Genshin stalk error:', err);
-      await sock.sendMessage(chatId, { text: '❌ Failed to fetch Genshin UID info.' }, { quoted: message });
+      const status = err.response?.status;
+      console.error('Genshin plugin error:', err.message);
+      await sock.sendMessage(chatId, {
+        text: status === 404 || status === 400
+          ? '❌ UID not found, or the player has not made their showcase public.'
+          : status === 429
+            ? '⏳ Rate limited by Enka.Network. Please try again shortly.'
+            : '❌ Failed to fetch Genshin profile.'
+      }, { quoted: message });
     }
   }
 };

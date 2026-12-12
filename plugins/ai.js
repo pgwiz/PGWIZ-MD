@@ -155,35 +155,8 @@ async function queryAI(prompt, model = 'gemini', history = []) {
     console.warn('Pollinations plain GET failed, trying secondary fallbacks:', e.message);
   }
 
-  // 5. Secondary Free Fallbacks (ZellAPI, Vreden, GiftedTech, RyzenDesu)
-  const secondaryEndpoints = [
-    {
-      url: `https://zellapi.autos/ai/chatbot?text=${encodeURIComponent(prompt)}`,
-      parse: (d) => d?.result
-    },
-    {
-      url: `https://vapis.my.id/api/gemini?q=${encodeURIComponent(prompt)}`,
-      parse: (d) => d?.data || d?.result
-    },
-    {
-      url: `https://api.ryzendesu.vip/api/ai/gemini?text=${encodeURIComponent(prompt)}`,
-      parse: (d) => d?.answer || d?.result
-    },
-    {
-      url: `https://api.giftedtech.my.id/api/ai/geminiai?apikey=gifted&q=${encodeURIComponent(prompt)}`,
-      parse: (d) => d?.result
-    }
-  ];
-
-  for (const ep of secondaryEndpoints) {
-    try {
-      const res = await axios.get(ep.url, { timeout: 12000 });
-      const parsed = ep.parse(res.data);
-      if (parsed && typeof parsed === 'string' && parsed.trim().length > 0) {
-        return { text: parsed.trim(), provider: 'Cloud AI' };
-      }
-    } catch {}
-  }
+  // (Dead secondary providers zellapi/vapis/ryzendesu/giftedtech removed:
+  // audit 2026-12-12 found them offline; Pollinations above is the fallback.)
 
   throw new Error('All AI providers are currently busy or unavailable. Please try again shortly.');
 }

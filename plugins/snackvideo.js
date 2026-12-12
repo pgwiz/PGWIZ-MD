@@ -1,5 +1,8 @@
-// Lazy-loaded: const axios = require('axios');
+const { unavailable } = require('../lib/apiUtils');
 
+// Fail-fast: the sole backend for this command is down (see command audit
+// 2026-12-12) and no verified-alive free replacement exists. Replying
+// immediately beats hanging until an HTTP timeout.
 module.exports = {
   command: 'snack',
   aliases: ['snackvideo', 'snackdl'],
@@ -8,38 +11,12 @@ module.exports = {
   usage: '.snack <SnackVideo URL>',
 
   async handler(sock, message, args, context = {}) {
-    const axios = require('axios');
     const chatId = context.chatId || message.key.remoteJid;
-    const url = args?.[0];
-
-    if (!url) {
-      return await sock.sendMessage(chatId, { text: 'Please provide a SnackVideo URL.\nExample: .snack https://sck.io/p/...' }, { quoted: message });
+    if (!args?.length) {
+      return await sock.sendMessage(chatId, {
+        text: '*Please provide a SnackVideo URL.*\nExample: .snack <SnackVideo URL>'
+      }, { quoted: message });
     }
-
-    try {
-      const apiUrl = `https://discardapi.dpdns.org/api/dl/snack?apikey=guru&url=${encodeURIComponent(url)}`;
-      const { data } = await axios.get(apiUrl, { timeout: 10000 });
-
-      if (!data?.status || !data.result?.length) {
-        return await sock.sendMessage(chatId, { text: '❌ No media found for this SnackVideo URL.' }, { quoted: message });
-      }
-
-      for (let mediaItem of data.result) {
-        if (mediaItem.video) {
-          await sock.sendMessage(chatId, { video: { url: mediaItem.video }, caption: '📹 SnackVideo Video' }, { quoted: message });
-        }
-        if (mediaItem.image) {
-          await sock.sendMessage(chatId, { image: { url: mediaItem.image }, caption: '🖼 SnackVideo Image' }, { quoted: message });
-        }
-      }
-
-    } catch (error) {
-      console.error('SnackVideo plugin error:', error);
-      if (error.code === 'ECONNABORTED') {
-        await sock.sendMessage(chatId, { text: '❌ Request timed out. The API may be slow or unreachable.' }, { quoted: message });
-      } else {
-        await sock.sendMessage(chatId, { text: '❌ Failed to fetch SnackVideo media.' }, { quoted: message });
-      }
-    }
+    return unavailable(sock, chatId, message, '.snack');
   }
 };

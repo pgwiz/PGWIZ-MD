@@ -50,6 +50,7 @@ module.exports = {
     category: 'owner',
     description: 'List all sticker commands',
     usage: '.listcmd',
+    ownerOnly: true,
 
     async handler(sock, message, args, context = {}) {
         const { chatId } = context;

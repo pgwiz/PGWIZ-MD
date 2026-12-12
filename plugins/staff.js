@@ -25,14 +25,18 @@ module.exports = {
       
       const participants = groupMetadata.participants;
       const groupAdmins = participants.filter(p => p.admin);
-      const listAdmin = groupAdmins.map((v, i) => `${i + 1}. @${v.id.split('@')[0]}`).join('\n');
+      // Display the phone number when the pairing record provides one;
+      // mentions always use the participant id WhatsApp addressed them by.
+      const displayId = (v) => (v.phoneNumber || v.id || '').split('@')[0].split(':')[0];
+      const listAdmin = groupAdmins.map((v, i) => `${i + 1}. @${displayId(v)}`).join('\n');
 
-      const owner = groupMetadata.owner || groupAdmins.find(p => p.admin === 'superadmin')?.id || chatId.split('-')[0] + '@s.whatsapp.net';
+      const ownerParticipant = groupAdmins.find(p => p.admin === 'superadmin');
+      const owner = groupMetadata.owner || ownerParticipant?.id || null;
 
       const text = `*✩ ${botName} GROUP ADMINS ✩*
 ${DIVIDER}
 👥 *Group:* ${groupMetadata.subject}
-👑 *Owner:* @${owner.split('@')[0]}
+👑 *Owner:* ${owner ? '@' + (ownerParticipant ? displayId(ownerParticipant) : owner.split('@')[0]) : 'Unknown'}
 ${DIVIDER}
 👮 *Admins (${groupAdmins.length}):*
 ${listAdmin || 'None'}
@@ -41,7 +45,7 @@ ${DIVIDER}`.trim();
       await sock.sendMessage(chatId, {
         image: { url: pp },
         caption: text,
-        mentions: [...groupAdmins.map(v => v.id), owner],
+        mentions: [...groupAdmins.map(v => v.id), ...(owner ? [owner] : [])],
         ...channelInfo
       });
 

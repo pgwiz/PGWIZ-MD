@@ -49,7 +49,7 @@ module.exports = {
       let translatedText = null;
       let error = null;
       try {
-        const response = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(textToTranslate)}`);
+        const response = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(textToTranslate)}`, { timeout: 10000 });
         if (response.ok) {
           const data = await response.json();
           if (data && data[0] && data[0][0] && data[0][0][0]) {
@@ -61,24 +61,11 @@ module.exports = {
       }
       if (!translatedText) {
         try {
-          const response = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(textToTranslate)}&langpair=auto|${lang}`);
+          const response = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(textToTranslate)}&langpair=auto|${lang}`, { timeout: 10000 });
           if (response.ok) {
             const data = await response.json();
             if (data && data.responseData && data.responseData.translatedText) {
               translatedText = data.responseData.translatedText;
-            }
-          }
-        } catch (e) {
-          error = e;
-        }
-      }
-      if (!translatedText) {
-        try {
-          const response = await fetch(`https://api.dreaded.site/api/translate?text=${encodeURIComponent(textToTranslate)}&lang=${lang}`);
-          if (response.ok) {
-            const data = await response.json();
-            if (data && data.translated) {
-              translatedText = data.translated;
             }
           }
         } catch (e) {

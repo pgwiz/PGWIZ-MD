@@ -1,4 +1,14 @@
-// Lazy-loaded: const fetch = require('node-fetch');
+// Local list; the previous third-party text API is unreliable/key-gated.
+const ITEMS = [
+  '🌙 Good night! May your dreams be sweet and your sleep be deep.',
+  '✨ Wishing you a peaceful night and a bright tomorrow. Good night!',
+  '🌌 The stars are out to watch over you. Sleep well!',
+  '💤 Rest well, recharge, and wake up ready to shine. Good night!',
+  '🌙 May the moonlight guide you to the sweetest dreams. Good night!',
+  '⭐ Closing the day with gratitude. Sleep tight and dream big!',
+  '🌠 Good night! Tomorrow is a new page waiting to be written.',
+  '🛌 Time to rest your mind and body. Sweet dreams!'
+];
 
 module.exports = {
   command: 'goodnight',
@@ -8,26 +18,8 @@ module.exports = {
   usage: '.goodnight',
 
   async handler(sock, message, args, context = {}) {
-    const fetch = require('node-fetch');
     const chatId = context.chatId || message.key.remoteJid;
-
-    try {
-      const shizokeys = 'shizo';
-      const res = await fetch(
-        `https://shizoapi.onrender.com/api/texts/lovenight?apikey=${shizokeys}`
-      );
-
-      if (!res.ok) {
-        throw new Error(await res.text());
-      }
-
-      const json = await res.json();
-      const goodnightMessage = json.result;
-
-      await sock.sendMessage(chatId, { text: goodnightMessage }, { quoted: message });
-
-    } catch (error) {
-      console.error('Goodnight plugin error:', error);
-      await sock.sendMessage(chatId, { text: '❌ Failed to get goodnight message. Please try again later!' }, { quoted: message });
-    }}
+    const item = ITEMS[Math.floor(Math.random() * ITEMS.length)];
+    await sock.sendMessage(chatId, { text: '' + item }, { quoted: message });
+  }
 };
