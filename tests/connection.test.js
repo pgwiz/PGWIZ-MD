@@ -21,29 +21,36 @@ function harness(opts = {}) {
     return { mgr, calls, timers, fireTimers };
 }
 
-test('440 duplicate instance: stands down, no reconnect, exits 0, auth kept', async () => {
+test('440 duplicate instance: stands down, no reconnect, stays up degraded, auth kept', async () => {
     const { mgr, calls, timers } = harness();
     const d = await mgr.onClose({ statusCode: 440, message: 'conflict' });
     assert.strictEqual(d.action, 'terminal');
-    assert.deepStrictEqual(calls.exit, [0]);
+    // Default is stay: exit(0) on Koyeb/Render resurrects the dead session.
+    assert.deepStrictEqual(calls.exit, []);
     assert.strictEqual(calls.clearAuth, 0);
     assert.strictEqual(timers.filter(t => !t.cancelled).length, 0);
     assert.ok(calls.logs.some(l => l.includes('ANOTHER instance')));
 });
 
-test('401 logged out: clears ALL auth, exits, never retries same SESSION_ID', async () => {
+test('401 logged out: clears ALL auth, stays up, never retries same SESSION_ID', async () => {
     const { mgr, calls } = harness();
     await mgr.onClose({ statusCode: 401, message: 'logged out' });
     assert.strictEqual(calls.clearAuth, 1);
-    assert.deepStrictEqual(calls.exit, [0]);
+    assert.deepStrictEqual(calls.exit, []);
     assert.strictEqual(calls.reconnect, 0);
+});
+
+test('WA_TERMINAL_ACTION=exit is explicit opt-in', async () => {
+    const { mgr, calls } = harness({ terminalAction: 'exit' });
+    await mgr.onClose({ statusCode: 401 });
+    assert.deepStrictEqual(calls.exit, [0]);
 });
 
 test('403 forbidden: stops without clearing auth', async () => {
     const { mgr, calls } = harness();
     await mgr.onClose({ statusCode: 403 });
     assert.strictEqual(calls.clearAuth, 0);
-    assert.deepStrictEqual(calls.exit, [0]);
+    assert.deepStrictEqual(calls.exit, []);
 });
 
 test('WA_TERMINAL_ACTION=stay keeps process up, still no reconnect', async () => {
@@ -108,4 +115,36 @@ test('startup errors use the same backoff (no tight loop)', async () => {
     await mgr.onStartupError(new Error('boom'));
     await mgr.onStartupError(new Error('boom'));
     assert.deepStrictEqual(timers.map(t => t.ms), [2000, 4000]);
+});
+
+test('encryption recovery: All encryptions failed resets session, retries once', async () => {
+    const { sendWithEncryptionRecovery, isEncryptionError } = require('../lib/baileys/encryption-recovery');
+    assert.ok(isEncryptionError(new Error('All encryptions failed')));
+    assert.ok(!isEncryptionError(new Error('rate limited')));
+    const calls = [];
+    const sock = {
+        signalRepository: { deleteSession: async (jids) => calls.push(['delete', jids]) },
+        assertSessions: async (jids, force) => calls.push(['assert', jids, force]),
+    };
+    let attempts = 0;
+    const out = await sendWithEncryptionRecovery(sock, '254700000000@s.whatsapp.net', async () => {
+        attempts += 1;
+        if (attempts === 1) throw new Error('All encryptions failed');
+        return 'sent';
+    });
+    assert.strictEqual(out, 'sent');
+    assert.strictEqual(attempts, 2);
+    assert.deepStrictEqual(calls, [
+        ['delete', ['254700000000@s.whatsapp.net']],
+        ['assert', ['254700000000@s.whatsapp.net'], true],
+    ]);
+    // Second failure propagates; non-encryption errors never retry.
+    await assert.rejects(
+        sendWithEncryptionRecovery(sock, 'x@s.whatsapp.net', async () => { throw new Error('All encryptions failed'); }),
+        /All encryptions failed/);
+    let n = 0;
+    await assert.rejects(
+        sendWithEncryptionRecovery(sock, 'x@s.whatsapp.net', async () => { n += 1; throw new Error('boom'); }),
+        /boom/);
+    assert.strictEqual(n, 1);
 });
