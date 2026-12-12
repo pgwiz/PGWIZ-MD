@@ -186,3 +186,18 @@ test('encryption recovery: second stage succeeds after stale-store resurrection'
     assert.ok(logs.some(l => l.includes('stage 2/2')));
     assert.ok(!logs.join(' ').includes('254700000000'), 'phone digits masked in recovery logs');
 });
+
+test('pairingTag distinguishes re-pairings; FORCE_FRESH_SESSION parsing', () => {
+    const { pairingTag, forceFreshSession } = require('../lib/sqliteAuthState');
+    const mk = (n) => ({ signedIdentityKey: { public: Buffer.alloc(32, n) }, noiseKey: { public: Buffer.alloc(32, n + 1) } });
+    assert.strictEqual(pairingTag(mk(1)), pairingTag(mk(1)));
+    assert.notStrictEqual(pairingTag(mk(1)), pairingTag(mk(9))); // same number, new pairing
+    assert.strictEqual(pairingTag({}), null);
+    const prev = process.env.FORCE_FRESH_SESSION;
+    try {
+        process.env.FORCE_FRESH_SESSION = '1'; assert.strictEqual(forceFreshSession(), true);
+        process.env.FORCE_FRESH_SESSION = 'true'; assert.strictEqual(forceFreshSession(), true);
+        process.env.FORCE_FRESH_SESSION = '0'; assert.strictEqual(forceFreshSession(), false);
+        delete process.env.FORCE_FRESH_SESSION; assert.strictEqual(forceFreshSession(), false);
+    } finally { if (prev === undefined) delete process.env.FORCE_FRESH_SESSION; else process.env.FORCE_FRESH_SESSION = prev; }
+});

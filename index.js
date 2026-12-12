@@ -492,7 +492,8 @@ async function initializeSession() {
     const txt = global.SESSION_ID || process.env.SESSION_ID;
 
     // 1. If existing valid session exists and no force reset, skip remote download to avoid 429 rate-limiting
-    const forceReset = String(process.env.FORCE_SESSION_RESET || '').toLowerCase() === 'true';
+    const forceReset = String(process.env.FORCE_SESSION_RESET || '').toLowerCase() === 'true'
+        || ['1','true','yes'].includes(String(process.env.FORCE_FRESH_SESSION || '').trim().toLowerCase());
     if (!forceReset && hasValidSession()) {
         printLog('success', 'Existing valid session found. Using saved credentials');
         return true;
@@ -532,6 +533,7 @@ async function initializeSession() {
     }
 }
 
+printLog('info', `[BOOT] commit=${process.env.KOYEB_GIT_SHA || process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || process.env.SOURCE_COMMIT || 'unknown'} node=${process.version} forceFreshSession=${process.env.FORCE_FRESH_SESSION || 'off'} mongo=${Boolean(process.env.MONGO_URL || process.env.MONGODB_URI)} sessionIdSet=${Boolean(process.env.SESSION_ID)}`);
 if (!server.listening) {
     server.listen(PORT, '0.0.0.0', () => {
         printLog('success', `Server listening on 0.0.0.0:${PORT}`);
