@@ -1011,12 +1011,31 @@ async function startPgwizDev() {
                         printLog('info', `[AUTH] connection message target kind=${botNumber.endsWith('@lid') ? 'lid' : 'pn'}`);
                         const ghostStatus = (ghostMode && ghostMode.enabled) ? '\n👻 Stealth Mode: ACTIVE' : '';
 
-                        // Plain text to self: no auto channel button (native-flow
-                        // relay to own devices is the encryption-failure path).
-                        await pgwizSocket.sendMessage(botNumber, {
-                            text: `🤖 ${settings.botName || 'PGWIZ-MD'} Connected Successfully!\n\n⏰ Time: ${new Date().toLocaleString()}\n✅ Status: Online and Ready!${ghostStatus}\n\n✅ Make sure to join our official channel:`,
-                            noButton: true
-                        });
+                        // Default bot image + caption to self, text fallback.
+                        // noButton: native-flow relay to own devices is the
+                        // encryption-failure path.
+                        const connText = `🤖 ${settings.botName || 'PGWIZ-MD'} Connected Successfully!\n\n⏰ Time: ${new Date().toLocaleString()}\n✅ Status: Online and Ready!${ghostStatus}\n\n✅ Make sure to join our official channel:`;
+                        const defaultImage = settings.defaultImage;
+                        let sent = false;
+                        if (defaultImage) {
+                            try {
+                                const img = /^https?:\/\//.test(defaultImage)
+                                    ? { url: defaultImage }
+                                    : require('fs').readFileSync(defaultImage);
+                                await pgwizSocket.sendMessage(botNumber, {
+                                    image: img,
+                                    caption: connText,
+                                    noButton: true
+                                });
+                                sent = true;
+                            } catch {}
+                        }
+                        if (!sent) {
+                            await pgwizSocket.sendMessage(botNumber, {
+                                text: connText,
+                                noButton: true
+                            });
+                        }
                         global.hasSentStartupNotification = true;
 
                         // --- Startup debug: send quick health-check to primary owner once per boot ---

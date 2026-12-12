@@ -170,3 +170,5 @@ Custom Baileys library on pinned upstream 7.2.1.
   signalKeys=... pairingTag=...` so Koyeb logs prove build + store state.
 - NOTE: every merge redeploys Koyeb; old+new instance overlap during
   deploy causes transient 440 conflict. Merge once, then leave it alone.
+
+- Default bot image: assets/default.jpg (640px, ~43KB) + assets/bot_image.jpg refreshed; settings.defaultImage (DEFAULT_IMAGE env override); menu + connection message use it with text fallback.
