@@ -50,6 +50,9 @@ const settings = {
   author: process.env.AUTHOR || process.env.PACK_AUTHOR || '‎pgwiz',
   timeZone: process.env.TZ || process.env.TIMEZONE || 'Africa/Nairobi',
   botName: process.env.BOT_NAME || process.env.BOTNAME || "PGWIZ-MD",
+  // Default bot image (menu + connection message). Override with
+  // DEFAULT_IMAGE env (path or URL); bundled file is 640px, ~43KB.
+  defaultImage: process.env.DEFAULT_IMAGE || require('path').join(__dirname, 'assets', 'default.jpg'),
   botOwner: process.env.BOT_OWNER || 'pgwiz',
   ownerNumber: (() => {
     const envOwners = process.env.OWNER_NUMBER || process.env.OWNER_NUMBERS || process.env.NUM_OWNER || process.env.OWNER || process.env.SUDO_USERS || '';
