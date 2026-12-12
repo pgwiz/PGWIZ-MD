@@ -1134,7 +1134,14 @@ async function startPgwizDev() {
                 if (sendStartupMsg && !global.hasSentStartupNotification && (global.startupNotificationAttempts || 0) < 3) {
                     global.startupNotificationAttempts = (global.startupNotificationAttempts || 0) + 1;
                     try {
-                        const botNumber = pgwizSocket.user.id.split(':')[0] + '@s.whatsapp.net';
+                        // user.id can be a LID on Baileys 7 — resolve the
+                        // true PN JID or the self-send encrypts for a
+                        // nonexistent number and always fails.
+                        const { resolveSelfJids } = require('./lib/customBaileys').encryptionRecovery;
+                        const selfJids = await resolveSelfJids(pgwizSocket);
+                        const botNumber = selfJids.pn || selfJids.lid
+                            || pgwizSocket.user.id.split(':')[0].split('@')[0] + '@s.whatsapp.net';
+                        printLog('info', `[AUTH] connection message target kind=${botNumber.endsWith('@lid') ? 'lid' : 'pn'}`);
                         const ghostStatus = (ghostMode && ghostMode.enabled) ? '\n👻 Stealth Mode: ACTIVE' : '';
 
                         // Plain text to self: no auto channel button (native-flow
