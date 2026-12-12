@@ -1,4 +1,5 @@
-// Lazy-loaded: const fetch = require('node-fetch');
+'use strict';
+const { translateAi, checkCooldown } = require('../lib/aiProviders');
 
 module.exports = {
   command: 'translate',
@@ -52,8 +53,8 @@ module.exports = {
         const response = await fetch(`https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=${lang}&dt=t&q=${encodeURIComponent(textToTranslate)}`, { timeout: 10000 });
         if (response.ok) {
           const data = await response.json();
-          if (data && data[0] && data[0][0] && data[0][0][0]) {
-            translatedText = data[0][0][0];
+          if (data && Array.isArray(data[0])) {
+            translatedText = data[0].map(seg => seg && seg[0]).filter(Boolean).join('');
           }
         }
       } catch (e) {
@@ -70,6 +71,15 @@ module.exports = {
           }
         } catch (e) {
           error = e;
+        }
+      }
+      if (!translatedText) {
+        // Free AI fallback (Pollinations -> AI Horde)
+        const senderId = context.senderId || message.key.participant || chatId;
+        if (!checkCooldown(`translate-ai:${senderId}`, 8000)) {
+          try {
+            translatedText = (await translateAi(textToTranslate, lang)).text;
+          } catch (e) { error = e; }
         }
       }
       if (!translatedText) {
