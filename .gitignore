@@ -10,8 +10,10 @@ baileys_store.db-shm
 
 # Runtime data
 
-# Session files
+# Session files (SECRETS)
 session/
+sessions/
+data/sessions-registry.json
 
 # Other bot instances
 sessionx/

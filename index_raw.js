@@ -382,6 +382,8 @@ async function gracefulShutdown(signal) {
     printLog('warning', `${signal} received: graceful shutdown...`);
     const force = setTimeout(() => process.exit(0), 10000);
     try { if (typeof connectionManager !== 'undefined') connectionManager.stop(); } catch {}
+    // Multi-session: gracefully stop ALL sessions (flush creds, drain queues).
+    try { if (global.multiSessionManager) await global.multiSessionManager.stopAll(); } catch {}
     try { await flushAuthMirror(); } catch {}
     try { lidAliases.flush(); } catch {}
     try { if (store && typeof store.writeToFile === 'function') store.writeToFile(); } catch {}
@@ -1295,6 +1297,28 @@ async function startPgwizDev() {
 
 async function main() {
     printLog('info', `Starting ${settings.botName || 'PGWIZ-MD'} BOT...`);
+
+    // Multi-session mode (opt-in): several numbers from this one deployment,
+    // each with isolated auth + own connection manager. Default (unset) is
+    // the legacy single-session path below, unchanged. See
+    // docs/MULTI-SESSION.md — one deployment owns its sessions; never run
+    // the same session on two deployments (440).
+    if (String(process.env.MULTI_SESSION || '').toLowerCase() === 'true') {
+        const { createDefaultManager } = require('./lib/multi');
+        const { manager, opts, seedDefault } = createDefaultManager({
+            settings, store, handleMessages,
+            log: (level, msg) => printLog(level === 'connection' ? 'connection' : level, msg)
+        });
+        global.multiSessionManager = manager;
+        printLog('info', `[MULTI] Multi-session mode: max ${opts.maxSessions} sessions, registry restore starting...`);
+        const results = await manager.startAll({ envSessions: opts.envSessions, seedDefault });
+        for (const r of results) {
+            printLog(r.ok ? 'success' : 'error',
+                `[MULTI] session ${r.id}: ${r.ok ? r.state : 'FAILED ' + r.error}`);
+        }
+        printLog('info', '[MULTI] Manage via .sessions (owner), GET /api/sessions, /health/sessions');
+        return;
+    }
 
     const sessionReady = await initializeSession();
 

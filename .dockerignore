@@ -2,6 +2,8 @@
 # (Previously there was no .dockerignore: a local session/ or .env in the
 # build context would be copied into the image by `COPY . .`.)
 session/
+sessions/
+data/sessions-registry.json
 sessionx/
 kmx/
 .env
