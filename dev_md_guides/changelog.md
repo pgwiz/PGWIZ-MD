@@ -1,5 +1,18 @@
 # Changelog (dev_md_guides)
 
+## muse/autostatus-audit — 2026-12-12
+
+Autostatus (auto view + auto react) audit fixes: strategy 10 no longer
+reports success when both reaction vectors fail (e.g. encryption errors),
+so retries happen; removed a hardcoded LID->phone mapping and the
+dev-probe default target; ignore list now persists without a DB and
+matches LID authors via participantPn; invalid strategy values clamp to
+1; history-sync (`append`) status backlog older than 15 minutes is not
+mass-viewed/reacted after reconnect; own status recognised via
+participantPn; device suffixes normalised; config-write failures surface
+instead of fake success; `.settings` shows real view/react state.
+Tests: `tests/autostatus.test.js` (7).
+
 ## muse/multi-session-manager — 2026-12-12
 
 Several WhatsApp numbers from one deployment, opt-in (`MULTI_SESSION=true`);
