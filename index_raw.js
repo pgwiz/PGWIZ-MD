@@ -286,7 +286,7 @@ const { ConnectionManager } = require('./lib/customBaileys');
 const { WaVersionResolver } = require('./lib/customBaileys');
 const { setWaState } = require('./lib/customBaileys').health;
 const { getDefaultAliasStore } = require('./lib/customBaileys');
-const { clearAllAuthStores, flushAuthMirror } = require('./lib/sqliteAuthState');
+const { purgeCurrentSessionStores, forceFreshSessionLogValue, flushAuthMirror } = require('./lib/sqliteAuthState');
 const lidAliases = getDefaultAliasStore();
 const NodeCache = require("node-cache");
 const pino = require("pino");
@@ -532,6 +532,7 @@ async function initializeSession() {
     }
 }
 
+printLog('info', `[BOOT] commit=${process.env.KOYEB_GIT_SHA || process.env.GIT_COMMIT || process.env.RENDER_GIT_COMMIT || process.env.SOURCE_COMMIT || 'unknown'} node=${process.version} FORCE_FRESH_SESSION=${forceFreshSessionLogValue()} mongo=${Boolean(process.env.MONGO_URL || process.env.MONGODB_URI)} sessionIdSet=${Boolean(process.env.SESSION_ID)}`);
 if (!server.listening) {
     server.listen(PORT, '0.0.0.0', () => {
         printLog('success', `Server listening on 0.0.0.0:${PORT}`);
@@ -558,7 +559,7 @@ const waVersionResolver = new WaVersionResolver({
 const connectionManager = new ConnectionManager({
     reconnect: () => { startPgwizDev().catch(err => printLog('error', `Reconnect failed: ${err.message}`)); },
     clearAuth: async (decision) => {
-        await clearAllAuthStores(`terminal-${decision.code}`);
+        await purgeCurrentSessionStores(`terminal-${decision.code}`);
         printLog('warning', 'Auth cleared from ALL stores (session dir + SQLite + scoped Mongo mirror). Pair fresh; the old SESSION_ID is dead.');
     },
     log: (level, msg) => printLog(level === 'connection' ? 'connection' : level, msg)
@@ -1253,7 +1254,7 @@ async function startPgwizDev() {
                 if (isKeyCorruption && badMacRepairs < 1 && statusCode !== 440) {
                     badMacRepairs += 1;
                     printLog('warning', '[AUTO-REPAIR] Corrupted key material detected. Clearing ALL auth stores for clean recovery (once per boot)...');
-                    await clearAllAuthStores('key-corruption').catch(() => {});
+                    await purgeCurrentSessionStores('key-corruption').catch(() => {});
                     if (process.env.SESSION_ID) {
                         await initializeSession().catch(() => false);
                     }
