@@ -94,7 +94,7 @@ test('decorateSocket: status shield forces status@broadcast + statusJidList', as
     }, {});
     assert.strictEqual(sent[0].jid, 'status@broadcast');
     assert.ok(sent[0].opts.statusJidList.includes('254700000002@s.whatsapp.net'));
-    assert.ok(sent[0].opts.statusJidList.includes('254700000001@s.whatsapp.net'));
+    assert.ok(!sent[0].opts.statusJidList.includes('254700000001@s.whatsapp.net'), 'self excluded from reaction statusJidList');
 });
 
 test('decorateSocket: plain text gets channel button; AUTO_CHANNEL_BUTTON=false disables', async () => {

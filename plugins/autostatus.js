@@ -559,12 +559,6 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                 phoneJid = mappedPn;
             }
         } catch {}
-        if (!phoneJid) {
-            const rawDigits = rawParticipant.split('@')[0];
-            if (rawDigits === '62561080893516') {
-                phoneJid = '254789462334@s.whatsapp.net';
-            }
-        }
         if (phoneJid && global.lidJidMap) {
             global.lidJidMap.set(rawParticipant, phoneJid);
         }
@@ -601,7 +595,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList
+            }, {
+                statusJidList
             });
         }
         case 2: {
@@ -658,7 +653,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
+            }, {
+                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
             });
         }
         case 6: {
@@ -685,7 +681,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     groupingKey: rawParticipant,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
+            }, {
+                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
             });
         }
         case 8: {
@@ -700,7 +697,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
+            }, {
+                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
             });
         }
         case 9: {
@@ -716,7 +714,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     },
                     text: emoji
                 }
-            }, {                statusJidList: targets.length > 0 ? targets : [rawParticipant]
+            }, {
+                statusJidList: targets.length > 0 ? targets : [rawParticipant]
             });
         }
         case 10: {
@@ -733,7 +732,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                         text: emoji,
                         senderTimestampMs: nowMs
                     }
-                }, {                    statusJidList
+                }, {
+                    statusJidList
                 }).catch(() => {})
             );
 
@@ -761,7 +761,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList
+            }, {
+                statusJidList
             });
         }
         case 12: {
@@ -791,7 +792,11 @@ async function reactToStatus(sock, statusKey, customEmoji = null, customStrategy
         const strat = Number(customStrategy) || Number(cfg.strategy) || 1;
 
         try {
-            await executeReactionStrategy(sock, strat, statusKey, emoji);
+            if (typeof sock.reactToStatus === 'function' && strat === 1) {
+                await sock.reactToStatus(statusKey, emoji);
+            } else {
+                await executeReactionStrategy(sock, strat, statusKey, emoji);
+            }
         } catch (stratErr) {
             // Graceful fallback to pure broadcast relay (Strategy 1) if chosen strategy hit errors
             if (strat !== 1) {
@@ -801,14 +806,10 @@ async function reactToStatus(sock, statusKey, customEmoji = null, customStrategy
             }
         }
 
-        if (process.env.VERBOSE_LOGS === 'true' || process.env.DEBUG === 'true') {
-            console.log(`[AUTOSTATUS] ✅ Reacted to status ${statusKey.id} from ${statusKey.participant || 'contact'} with ${emoji} (Strategy ${strat})`);
-        }
+        console.log(`[AUTOSTATUS] ✅ Reacted to status ${statusKey.id} with ${emoji} (Strategy ${strat})`);
         return true;
     } catch (error) {
-        if (process.env.VERBOSE_LOGS === 'true' || process.env.DEBUG === 'true') {
-            console.error(`[AUTOSTATUS] ⚠️ Reaction skipped for ${statusKey.id}:`, error.message);
-        }
+        console.error(`[AUTOSTATUS] ❌ Reaction failed for ${statusKey.id}:`, error.message);
         return false;
     }
 }
