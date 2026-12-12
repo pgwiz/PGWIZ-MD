@@ -1,5 +1,5 @@
 const { uploadImage } = require('../lib/uploadImage');
-const { downloadContentFromMessage } = require('@whiskeysockets/baileys');
+const { downloadContentFromMessage } = require('../lib/baileys/loader');
 
 async function downloadMedia(msg, type) {
   const stream = await downloadContentFromMessage(msg, type);

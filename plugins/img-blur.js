@@ -1,6 +1,6 @@
 const settings = require('../settings');
 const { channelInfo } = require('../lib/messageConfig');
-const { downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { downloadMediaMessage } = require('../lib/baileys/loader');
 // Lazy-loaded: const sharp = require('sharp');
 
 module.exports = {

@@ -1,3 +1,13 @@
+# PGWIZ-MD on Koyeb.
+# SINGLE INSTANCE PER SESSION: running this same session on Render (or a
+# second Koyeb instance / local copy) at the same time causes WhatsApp 440
+# connectionReplaced ping-pong. The bot now stands down on 440 instead of
+# fighting, but the fix is operational: exactly one live instance, scaling
+# pinned to 1, and accept brief downtime on deploys (no overlap).
+# Keep-alive: free tier scales to zero after ~1h without INBOUND traffic;
+# WhatsApp WebSocket traffic is outbound and does not count. Ping /healthz
+# externally every ~30 min (UptimeRobot/cron-job.org) or use a paid
+# always-on instance. See lib/baileys/README.md.
 type: web
 name: mega-md
 env:
@@ -11,3 +21,14 @@ routes:
 builder: docker
 docker:
   dockerfile: Dockerfile
+# /health reflects real WhatsApp state (503 when terminal/down beyond
+# grace). Generous grace/thresholds so a normal reconnect backoff does not
+# get the instance killed mid-recovery.
+health_checks:
+  - type: http
+    port: 8000
+    path: /health
+    grace_period: 120
+    interval: 30
+    timeout: 10
+    restart_limit: 3

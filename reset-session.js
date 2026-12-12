@@ -1,18 +1,20 @@
-const fs = require('fs');
-const path = require('path');
+'use strict';
+/**
+ * Reset the WhatsApp session in ALL stores: session/ directory, SQLite auth
+ * tables, and the scoped Mongo auth mirror. The old version deleted only
+ * session/, so SQLite/Mongo reloaded the same (possibly logged-out) creds.
+ * Stop the bot before running this.
+ */
+require('dotenv').config();
+const { clearAllAuthStores } = require('./lib/sqliteAuthState');
 
-const sessionDir = path.join(__dirname, 'session');
-
-console.log('🗑️  Resetting session...');
-
-if (fs.existsSync(sessionDir)) {
-    try {
-        fs.rmSync(sessionDir, { recursive: true, force: true });
-        console.log('✅ Session folder deleted successfully.');
-        console.log('🔄 Restart the bot to download a fresh session.');
-    } catch (error) {
-        console.error('❌ Error deleting session folder:', error.message);
-    }
-} else {
-    console.log('ℹ️  No session folder found. You are ready to start fresh.');
-}
+(async () => {
+    console.log('🗑️  Resetting session (all stores: session/, SQLite, scoped Mongo mirror)...');
+    await clearAllAuthStores('reset-session-script');
+    console.log('✅ Session cleared. Restart the bot to pair fresh (QR or PAIRING_NUMBER).');
+    console.log('ℹ️  If SESSION_ID is set it must be a NEW session — the old one will not be reused after logout.');
+    process.exit(0);
+})().catch((err) => {
+    console.error('❌ Error resetting session:', err.message);
+    process.exit(1);
+});
