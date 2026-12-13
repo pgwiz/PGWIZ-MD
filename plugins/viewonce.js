@@ -1,5 +1,5 @@
 const settings = require('../settings');
-const { extract, quotedContext, getCached, downloadViewOnce, selfJid } = require('../lib/viewOnceMedia');
+const { extract, quotedContext, downloadViewOnce, resolveOriginal, selfJid } = require('../lib/viewOnceMedia');
 
 module.exports = {
   command: 'viewonce',
@@ -23,16 +23,7 @@ module.exports = {
       // Prefer the antivv-cached original (quoted copies often lose
       // url/mediaKey); otherwise reconstruct the quoted message key so
       // Baileys can reupload-request expired media.
-      const cached = getCached(ctx.stanzaId);
-      const target = cached?.message || {
-        key: {
-          remoteJid: chatId,
-          id: ctx.stanzaId,
-          participant: ctx.participant,
-          fromMe: false
-        },
-        message: ctx.quotedMessage
-      };
+      const target = await resolveOriginal(sock, message, ctx, chatId);
       if (!extract(target)) {
         await sock.sendMessage(chatId, {
           text: '❌ That reply is not a view-once image/video/audio. Reply to the original view-once and type .vv.'
