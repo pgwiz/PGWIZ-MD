@@ -802,6 +802,8 @@ async function startPgwizDev() {
 
                 if (mek.key.id.startsWith('BAE5') && mek.key.id.length === 16) return;
 
+                // Antivv before mode gates: private/self mode must not skip view-once saving
+                for (const m of normalMessages) { try { require('./plugins/antivv').saveViewOnce(pgwizSocket, m).catch(()=>{}); } catch {} }
                 const botMode = await store.getBotMode();
                 const isGroup = mek.key?.remoteJid?.endsWith('@g.us');
                 const senderJid = mek.key?.participant || mek.key?.remoteJid;

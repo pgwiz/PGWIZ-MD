@@ -25,3 +25,21 @@ test('autostatus dl default off until manual',async()=>{
   const a=require('../plugins/autostatus'); a.invalidateConfigCache();
   const cfg=await a.readConfig(); assert.equal(cfg.download,false);
 });
+test('vv resolveOriginal finds original by stanzaId in store LID chat',async()=>{
+  const v=require('../lib/viewOnceMedia');
+  const orig={key:{remoteJid:'123@lid',id:'STANZA1'},message:{viewOnceMessageV2:{message:{imageMessage:{url:'https://x',mediaKey:Buffer.from('k'.repeat(32))}}}}};
+  const store={contacts:{'2547@s.whatsapp.net':{id:'2547@s.whatsapp.net',lid:'123@lid'}},messages:{'123@lid':[orig]},
+    loadMessage:async(jid,id)=> jid==='123@lid'&&id==='STANZA1'?orig:null};
+  const ctx={stanzaId:'STANZA1',participant:'2547@s.whatsapp.net',quotedMessage:{imageMessage:{viewOnce:true}}};
+  const msg={key:{remoteJid:'2547@s.whatsapp.net',id:'CMD1'}};
+  const out=await v.resolveOriginal({},msg,ctx,'2547@s.whatsapp.net',{store});
+  assert.equal(out.key.id,'STANZA1'); assert.ok(v.hasUsableMedia(out));
+});
+test('vv resolveOriginal scans history chats + sock.getMessage fallback',async()=>{
+  const v=require('../lib/viewOnceMedia');
+  const orig={key:{remoteJid:'9@g.us',id:'STANZA2'},message:{viewOnceMessage:{message:{videoMessage:{directPath:'/v',mediaKey:Buffer.from('k'.repeat(32))}}}}};
+  const store={contacts:{},messages:{'9@g.us':[orig]},loadMessage:async()=>null};
+  const ctx={stanzaId:'STANZA2',participant:'1@lid',quotedMessage:{videoMessage:{viewOnce:true}}};
+  const out=await v.resolveOriginal({}, {key:{remoteJid:'1@lid'}}, ctx, '1@lid', {store});
+  assert.equal(out.key.id,'STANZA2');
+});
