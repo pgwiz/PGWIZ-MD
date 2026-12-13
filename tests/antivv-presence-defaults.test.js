@@ -1,0 +1,3 @@
+const test=require('node:test'); const assert=require('node:assert');
+test('defaults on',()=>{ delete process.env.ALWAYS_ONLINE; const s=require('../settings'); assert.equal(s.alwaysOnline,true); assert.equal(s.antivv,true); assert.equal(s.antidelete,true); assert.equal(s.autoStatusDownload,true); assert.equal(s.autoTyping,true); });
+test('antivv extract viewonce variants',()=>{ const {extract}=require('../plugins/antivv'); assert.equal(extract({message:{viewOnceMessageV2:{message:{imageMessage:{caption:'x'}}}}}).type,'image'); assert.equal(extract({message:{videoMessage:{viewOnce:true}}}).type,'video'); assert.equal(extract({message:{imageMessage:{}}}) ,null); });

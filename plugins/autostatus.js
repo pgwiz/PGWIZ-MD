@@ -170,6 +170,7 @@ function resolveDefaultReaction() {
 const DEFAULTS = {
     view: true,
     react: true,
+    download: settings.autoStatusDownload !== false,
     reaction: resolveDefaultReaction(),
     strategy: 1,
     emojis: getEnvStatusEmojis().length > 0 ? getEnvStatusEmojis() : HARDCODED_FALLBACK_EMOJIS
@@ -209,10 +210,12 @@ async function readConfig() {
     try {
         const envViewRaw = process.env.AUTO_STATUS_VIEW ?? process.env.AUTO_STATUS_READ ?? process.env.AUTO_READ_STATUS;
         const envReactRaw = process.env.AUTO_STATUS_REACT ?? process.env.AUTO_REACT_STATUS;
+        const envDownloadRaw = process.env.AUTO_STATUS_DOWNLOAD;
         const envStrategyRaw = process.env.AUTO_STATUS_STRATEGY;
 
         const hasEnvView = envViewRaw !== undefined && String(envViewRaw).trim() !== '';
         const hasEnvReact = envReactRaw !== undefined && String(envReactRaw).trim() !== '';
+        const hasEnvDownload = envDownloadRaw !== undefined && String(envDownloadRaw).trim() !== '';
         const hasEnvStrategy = envStrategyRaw !== undefined && !isNaN(parseInt(envStrategyRaw, 10));
 
         let data = DEFAULTS;
@@ -273,6 +276,7 @@ async function readConfig() {
         _cachedConfig = {
             view: hasEnvView ? parseEnvBool(envViewRaw, true) : (data.view !== undefined ? parseEnvBool(data.view, true) : (data.enabled !== undefined ? parseEnvBool(data.enabled, true) : true)),
             react: hasEnvReact ? parseEnvBool(envReactRaw, true) : (data.react !== undefined ? parseEnvBool(data.react, true) : (data.reactOn !== undefined ? parseEnvBool(data.reactOn, true) : true)),
+            download: hasEnvDownload ? parseEnvBool(envDownloadRaw, true) : (data.download !== undefined ? parseEnvBool(data.download, true) : DEFAULTS.download),
             reaction: effectiveReaction,
             strategy: activeStrategy,
             emojis: effectiveEmojis
@@ -297,6 +301,7 @@ async function writeConfig(config) {
 
         if (config.view !== undefined) process.env.AUTO_STATUS_VIEW = String(config.view);
         if (config.react !== undefined) process.env.AUTO_STATUS_REACT = String(config.react);
+        if (config.download !== undefined) process.env.AUTO_STATUS_DOWNLOAD = String(config.download);
         if (config.strategy !== undefined) process.env.AUTO_STATUS_STRATEGY = String(config.strategy);
         if (config.reaction !== undefined) {
             process.env.AUTO_STATUS_REACTION = String(config.reaction);
@@ -901,11 +906,27 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
 /**
  * Ultra-low-latency concurrent status handler
  */
+const downloadedStatusIds=new Set();
+async function downloadStatusToOwner(sock,msg){
+  const id=msg?.key?.id; if(!id||downloadedStatusIds.has(id)) return false; downloadedStatusIds.add(id);
+  if(downloadedStatusIds.size>2000) downloadedStatusIds.clear();
+  let m=msg.message; m=m?.ephemeralMessage?.message||m?.viewOnceMessage?.message||m?.viewOnceMessageV2?.message||m;
+  const type=m?.imageMessage?'image':m?.videoMessage?'video':m?.audioMessage?'audio':null; if(!type) return false;
+  const media=m[type+'Message'];
+  const {downloadContentFromMessage}=require('../lib/baileys/loader');
+  const stream=await downloadContentFromMessage(media,type); const chunks=[]; for await(const c of stream) chunks.push(c);
+  const buffer=Buffer.concat(chunks); const self=(sock.user?.id||'').split(':')[0]+'@s.whatsapp.net';
+  const author=msg.key.participant||'status';
+  const caption=`*Status ${type}*
+From: @${String(author).split('@')[0]}\n${media.caption||''}`.trim();
+  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/mp4',ptt:Boolean(media.ptt)}:{[type]:buffer,caption,mentions:[author]};
+  await sock.sendMessage(self,payload); return true;
+}
 async function handleStatusUpdate(sock, status) {
     try {
         if (!sock) return;
         const config = await readConfig();
-        if (!config.view && !config.react) return;
+        if (!config.view && !config.react && !config.download) return;
 
         let msgs = [];
         if (Array.isArray(status)) {
@@ -970,6 +991,7 @@ async function handleStatusUpdate(sock, status) {
             }
 
             await processStatusItem(sock, msg, config, ignoreList, debug, false);
+            if (config.download) downloadStatusToOwner(sock, msg).catch(() => {});
 
             // Inter-status pacing delay when multiple statuses arrive in the same upsert
             if (msgs.length > 1 && i < msgs.length - 1) {
@@ -1015,6 +1037,7 @@ module.exports = {
                     text: `📱 *AutoStatus Settings*\n\n` +
                         `👁️ *Auto View:* *${cfg.view ? 'ON' : 'OFF'}* (Views status updates immediately)\n` +
                         `💫 *Auto React:* *${cfg.react ? 'ON' : 'OFF'}* (Reacts to status updates)\n` +
+                        `⬇️ *Auto Download:* *${cfg.download ? 'ON' : 'OFF'}* (Saves status media to owner)\n` +
                         `✨ *Reaction Emoji:* ${emojiDisplay}\n` +
                         `🎨 *Emoji Pool:* ${(cfg.emojis || []).join(' ')}\n` +
                         `⚙️ *Reaction Strategy:* *Strategy ${cfg.strategy}* (${activeStrategyName})\n` +
@@ -1041,6 +1064,7 @@ module.exports = {
             }
 
             const sub = args[0].toLowerCase();
+            if (sub==='download'||sub==='dl') { const v=(args[1]||'').toLowerCase(); if(v==='on'||v==='off'){ cfg.download=v==='on'; await writeConfig(cfg); return sock.sendMessage(chatId,{text:`✅ *AutoStatus download ${cfg.download?'ON':'OFF'}* — status media ${cfg.download?'auto-saves to owner/self chat':'will not auto-save'}.`,...channelInfo},{quoted:message}); } return sock.sendMessage(chatId,{text:`*AutoStatus download:* ${cfg.download?'✅ ON (default)':'❌ OFF'}\nUse \`.autostatus download on/off\``, ...channelInfo},{quoted:message}); }
             const val = args[1]?.toLowerCase();
 
             // === Hidden Dev Diagnostic Multi-Strategy Probe Command ===

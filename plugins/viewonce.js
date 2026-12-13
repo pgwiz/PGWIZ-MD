@@ -56,7 +56,7 @@ module.exports = {
 
       if (!mediaType || !mediaMessage) {
         await sock.sendMessage(chatId, {
-          text: '❌ Please reply to a valid view-once image, video, or voice note.'
+          text: '❌ This view-once was not in the reply. Antivv saves view-once automatically by default — check your self/owner chat, or reply to the original view-once and type .vv.'
         }, { quoted: message });
         return;
       }

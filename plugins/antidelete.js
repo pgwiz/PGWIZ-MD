@@ -6,6 +6,7 @@ const { writeFile } = require('fs/promises');
 const { pipeline } = require('stream/promises');
 const { createWriteStream } = require('fs');
 const store = require('../lib/lightweight_store');
+const settings = require('../settings');
 
 const messageStore = new Map();
 const MAX_STORED_MESSAGES = 1000;
@@ -78,7 +79,7 @@ async function loadAntideleteConfig() {
     try {
         if (HAS_DB) {
             const config = await store.getSetting('global', 'antidelete');
-            return config || { enabled: false };
+            return config || { enabled: settings.antidelete !== false };
         } else {
             const stat = fs.statSync(CONFIG_PATH);
             if (_configCache && stat.mtimeMs === _configMtimeMs) return _configCache;
@@ -87,7 +88,7 @@ async function loadAntideleteConfig() {
             return _configCache;
         }
     } catch {
-        return { enabled: false };
+        return { enabled: settings.antidelete !== false };
     }
 }
 
