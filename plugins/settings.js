@@ -44,7 +44,7 @@ module.exports = {
             menuText += `🤖 *Mode:* ${botMode.toUpperCase()}\n`;
             menuText += `${DIVIDER}\n`;
             menuText += `⚙️ *GLOBAL CONFIG:*\n`;
-            menuText += `${getSt(autoStatus?.enabled)} *Auto Status*\n`;
+            menuText += `${getSt(autoStatus?.view !== false && autoStatus?.react !== false)} *Auto Status* (view ${autoStatus?.view !== false ? 'on' : 'off'}, react ${autoStatus?.react !== false ? 'on' : 'off'})\n`;
             menuText += `${getSt(autoread?.enabled)} *Auto Read*\n`;
             menuText += `${getSt(autotyping?.enabled)} *Auto Typing*\n`;
             menuText += `${getSt(pmblocker?.enabled)} *PM Blocker*\n`;

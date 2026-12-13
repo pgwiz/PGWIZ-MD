@@ -10,6 +10,7 @@ const SQLITE_URL = process.env.DB_URL;
 const HAS_DB = !!(MONGO_URL || POSTGRES_URL || MYSQL_URL || SQLITE_URL);
 
 const configPath = path.join(__dirname, '../data/autoStatus.json');
+const ignorePath = path.join(__dirname, '../data/autoStatusIgnore.json');
 
 const STRATEGY_DESCRIPTIONS = {
     1: 'Pure Broadcast Relay (GlobalTech & Fortunatus Standard)',
@@ -273,6 +274,9 @@ async function readConfig() {
         } else if (data.strategy !== undefined && data.strategy !== null) {
             activeStrategy = Number(data.strategy);
         }
+        if (!Number.isInteger(activeStrategy) || activeStrategy < 1 || activeStrategy > 12) {
+            activeStrategy = 1;
+        }
 
         _cachedConfig = {
             view: hasEnvView ? parseEnvBool(envViewRaw, true) : (data.view !== undefined ? parseEnvBool(data.view, true) : (data.enabled !== undefined ? parseEnvBool(data.enabled, true) : true)),
@@ -327,7 +331,7 @@ async function writeConfig(config) {
         return true;
     } catch (e) {
         console.error('[autostatus] Error writing config:', e.message);
-        return false;
+        throw e; // callers must not report success when persistence failed
     }
 }
 
@@ -339,6 +343,8 @@ async function getCachedIgnoreList() {
     try {
         if (HAS_DB) {
             _cachedIgnoreList = (await store.getSetting('global', 'autoStatusIgnoreList').catch(() => [])) || [];
+        } else if (fs.existsSync(ignorePath)) {
+            try { _cachedIgnoreList = JSON.parse(fs.readFileSync(ignorePath, 'utf8')) || []; } catch { _cachedIgnoreList = []; }
         } else {
             _cachedIgnoreList = [];
         }
@@ -347,6 +353,30 @@ async function getCachedIgnoreList() {
     }
     _cachedIgnoreTime = now;
     return _cachedIgnoreList;
+}
+
+async function saveIgnoreList(list) {
+    const clean = Array.from(new Set((list || []).map(n => String(n).replace(/[^0-9]/g, '')).filter(Boolean)));
+    if (HAS_DB) {
+        await store.saveSetting('global', 'autoStatusIgnoreList', clean);
+    } else {
+        if (!fs.existsSync(path.dirname(ignorePath))) fs.mkdirSync(path.dirname(ignorePath), { recursive: true });
+        fs.writeFileSync(ignorePath, JSON.stringify(clean, null, 2));
+    }
+    _cachedIgnoreList = clean;
+    _cachedIgnoreTime = Date.now();
+    return clean;
+}
+
+// Ignore entries are phone numbers, but status authors often arrive as @lid.
+// Match against participant, participantPn and their digit forms so an
+// ignored contact is actually ignored under LID addressing.
+function isIgnoredStatusAuthor(key, ignoreList) {
+    if (!key || !Array.isArray(ignoreList) || ignoreList.length === 0) return false;
+    const candidates = [key.participant, key.participantPn]
+        .filter(Boolean)
+        .flatMap(j => [String(j), String(j).split('@')[0].replace(/:\d+$/, '')]);
+    return candidates.some(c => ignoreList.includes(c));
 }
 
 async function isAutoStatusEnabled() {
@@ -457,8 +487,12 @@ function cacheRecentStatus(key) {
 /**
  * Execute a specific Baileys status reaction strategy (1 to 12)
  */
+function normalizeJid(jid) {
+    return typeof jid === 'string' ? jid.replace(/:\d+@/, '@') : jid;
+}
+
 async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
-    const rawParticipant = statusKey.participant || statusKey.remoteJid;
+    const rawParticipant = normalizeJid(statusKey.participant || statusKey.remoteJid);
     if (!rawParticipant || rawParticipant === 'status@broadcast') {
         throw new Error('Invalid status participant');
     }
@@ -468,11 +502,11 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
     // Resolve phone JID ONLY if genuine @s.whatsapp.net is available (never fabricate fake @s.whatsapp.net from LID numbers)
     let phoneJid = '';
     if (statusKey.participantPn && statusKey.participantPn.includes('@s.whatsapp.net')) {
-        phoneJid = statusKey.participantPn;
+        phoneJid = normalizeJid(statusKey.participantPn);
     } else if (rawParticipant.includes('@s.whatsapp.net')) {
         phoneJid = rawParticipant;
     } else if (global.lidJidMap && global.lidJidMap.has(rawParticipant)) {
-        phoneJid = global.lidJidMap.get(rawParticipant);
+        phoneJid = normalizeJid(global.lidJidMap.get(rawParticipant));
     }
 
     // Dynamic resolution for @lid participants via Baileys Signal repo or known defaults
@@ -480,7 +514,7 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
         try {
             const mappedPn = sock.signalRepository?.lidMapping?.getPNForLID ? await sock.signalRepository.lidMapping.getPNForLID(rawParticipant) : null;
             if (mappedPn && mappedPn.includes('@s.whatsapp.net')) {
-                phoneJid = mappedPn;
+                phoneJid = normalizeJid(mappedPn);
             }
         } catch {}
         if (phoneJid && global.lidJidMap) {
@@ -658,7 +692,7 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     }
                 }, {
                     statusJidList
-                }).catch(() => {})
+                })
             );
 
             // Vector 2: Native Broadcast React to status@broadcast
@@ -670,10 +704,15 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     }
                 }, {
                     statusJidList
-                }).catch(() => {})
+                })
             );
 
-            await Promise.allSettled(promises);
+            const results = await Promise.allSettled(promises);
+            // Both vectors failing (e.g. "All encryptions failed") must surface
+            // as failure so the caller retries instead of marking it reacted.
+            if (results.every(r => r.status === 'rejected')) {
+                throw results[0].reason || new Error('All status reaction vectors failed');
+            }
             return true;
         }
         case 11: {
@@ -780,15 +819,20 @@ function getStatusTimestamp(msg) {
     return Number(t);
 }
 
-function getStatusSkipReason(msg, sock) {
+const APPEND_MAX_AGE_SEC = 15 * 60;
+function getStatusSkipReason(msg, sock, upsertType) {
     const key = msg?.key;
     if (!key || key.remoteJid !== 'status@broadcast') return 'not-status';
     if (key.fromMe) return 'own';
     const p = (key.participant || '').replace(/:\d+@/, '@');
+    const pn = (key.participantPn || '').replace(/:\d+@/, '@');
     const me = [sock?.user?.id, sock?.user?.lid].filter(Boolean).map(j => j.replace(/:\d+@/, '@'));
-    if (p && me.includes(p)) return 'own-lid';
+    if ((p && me.includes(p)) || (pn && me.includes(pn))) return 'own-lid';
     const ts = getStatusTimestamp(msg);
-    if (ts && (Date.now() / 1000 - ts) > STATUS_MAX_AGE_SEC) return 'stale';
+    // History-sync ('append') batches replay old statuses after reconnect or a
+    // fresh pair; only act on very recent ones, never mass-react the backlog.
+    const maxAge = upsertType === 'append' ? APPEND_MAX_AGE_SEC : STATUS_MAX_AGE_SEC;
+    if (ts && (Date.now() / 1000 - ts) > maxAge) return 'stale';
     if (revokedStatusIds.has(key.id)) return 'revoked';
     if (msg.messageStubType) return msg.messageStubType === 2 ? 'ciphertext' : `stub:${msg.messageStubType}`;
     const content = unwrapStatusMessage(msg.message);
@@ -844,8 +888,7 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
     try {
         trackStatusEvent(msg, key);
 
-        const senderNum = (key.participant || '').split('@')[0];
-        if (senderNum && ignoreList.includes(senderNum)) {
+        if (isIgnoredStatusAuthor(key, ignoreList)) {
             reactedStatusKeys.add(msgId);
             return;
         }
@@ -950,7 +993,7 @@ async function handleStatusUpdate(sock, status) {
             const key = msg?.key;
             if (!key || key.remoteJid !== 'status@broadcast') continue;
 
-            const skipReason = getStatusSkipReason(msg, sock);
+            const skipReason = getStatusSkipReason(msg, sock, status?.type);
 
             if (skipReason === 'protocol/revoke') {
                 // Status deleted: remember the deleted id and cancel any pending fallback reaction
@@ -1015,7 +1058,7 @@ module.exports = {
         const chatId = context.chatId || message.key.remoteJid;
         try {
             const cfg = await readConfig();
-            const ignoreList = (HAS_DB ? await store.getSetting('global', 'autoStatusIgnoreList') : []) || [];
+            const ignoreList = await getCachedIgnoreList();
             const activeStrategyName = STRATEGY_DESCRIPTIONS[cfg.strategy] || STRATEGY_DESCRIPTIONS[1];
 
             if (!args || args.length === 0) {
@@ -1420,7 +1463,7 @@ module.exports = {
                 const num = args[1] ? args[1].replace(/[^0-9]/g, '') : '';
                 if (!num) return await sock.sendMessage(chatId, { text: '❌ Provide a phone number.\nUsage: `.autostatus ignore 254712345678`', ...channelInfo }, { quoted: message });
                 if (!ignoreList.includes(num)) ignoreList.push(num);
-                if (HAS_DB) await store.saveSetting('global', 'autoStatusIgnoreList', ignoreList);
+                await saveIgnoreList(ignoreList);
                 _cachedIgnoreList = null;
                 return await sock.sendMessage(chatId, { text: `🚫 *+${num}* added to status ignore list.`, ...channelInfo }, { quoted: message });
             }
@@ -1429,7 +1472,7 @@ module.exports = {
                 const num = args[1] ? args[1].replace(/[^0-9]/g, '') : '';
                 if (!num) return await sock.sendMessage(chatId, { text: '❌ Provide a phone number.\nUsage: `.autostatus unignore 254712345678`', ...channelInfo }, { quoted: message });
                 const newList = ignoreList.filter(n => n !== num);
-                if (HAS_DB) await store.saveSetting('global', 'autoStatusIgnoreList', newList);
+                await saveIgnoreList(newList);
                 _cachedIgnoreList = null;
                 return await sock.sendMessage(chatId, { text: `✅ *+${num}* removed from status ignore list.`, ...channelInfo }, { quoted: message });
             }
@@ -1466,6 +1509,10 @@ module.exports = {
     STRATEGY_DESCRIPTIONS,
     STRATEGY_DEFAULT_EMOJIS,
     recentStatusCache,
-    cacheRecentStatus
+    cacheRecentStatus,
+    normalizeJid,
+    isIgnoredStatusAuthor,
+    saveIgnoreList,
+    getStatusSkipReason
 };
 

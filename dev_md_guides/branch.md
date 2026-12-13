@@ -2,6 +2,7 @@
 
 - `main` — production. Never commit directly; work lands via PR review.
 - `muse/*` — agent work branches, one topic each, PR against `main`.
+  - `muse/autostatus-audit` (2026-12-12): autostatus audit fixes, independent of PRs #7/#8.
   - `muse/multi-session-manager` (2026-12-12): opt-in multi-session manager
     in `lib/multi/` (per-session auth/connection/config/limits, registry,
     admin commands + HTTP API), branched off main after PR #2 merged.

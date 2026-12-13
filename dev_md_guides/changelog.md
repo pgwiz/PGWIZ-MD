@@ -1,5 +1,15 @@
 # Changelog (dev_md_guides)
 
+## muse/autostatus-audit — 2026-12-13 (PR #9 merge prep)
+
+Ported PR #9's still-unique fixes onto current main (dev-probe removal and
+hardcoded LID mapping removal were already superseded): strategy 10 surfaces
+both-vector failure, LID ignore matching via participantPn, append backlog
+15-min guard, invalid strategy clamps to 1, own-status via participantPn,
+ignore list persists without DB (data/autoStatusIgnore.json), writeConfig
+throws on persistence failure. Autostatus download stays default OFF/manual.
+Tests 109/109 (incl. tests/autostatus.test.js 7/7).
+
 ## muse/upgrades-marketplace-voice-dashboard — 2026-12-13 (PR #7 merge prep)
 
 Merged current main (37 commits) into PR #7. Marketplace (`.market`,
