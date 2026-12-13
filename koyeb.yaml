@@ -27,7 +27,7 @@ docker:
 health_checks:
   - type: http
     port: 8000
-    path: /health
+    path: /healthz
     grace_period: 120
     interval: 30
     timeout: 10

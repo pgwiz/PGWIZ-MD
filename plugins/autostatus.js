@@ -170,6 +170,8 @@ function resolveDefaultReaction() {
 const DEFAULTS = {
     view: true,
     react: true,
+    download: false, // default OFF; manual .autostatus dl on
+    downloadManual: false,
     reaction: resolveDefaultReaction(),
     strategy: 1,
     emojis: getEnvStatusEmojis().length > 0 ? getEnvStatusEmojis() : HARDCODED_FALLBACK_EMOJIS
@@ -209,10 +211,12 @@ async function readConfig() {
     try {
         const envViewRaw = process.env.AUTO_STATUS_VIEW ?? process.env.AUTO_STATUS_READ ?? process.env.AUTO_READ_STATUS;
         const envReactRaw = process.env.AUTO_STATUS_REACT ?? process.env.AUTO_REACT_STATUS;
+        const envDownloadRaw = process.env.AUTO_STATUS_DOWNLOAD;
         const envStrategyRaw = process.env.AUTO_STATUS_STRATEGY;
 
         const hasEnvView = envViewRaw !== undefined && String(envViewRaw).trim() !== '';
         const hasEnvReact = envReactRaw !== undefined && String(envReactRaw).trim() !== '';
+        const hasEnvDownload = envDownloadRaw !== undefined && String(envDownloadRaw).trim() !== '';
         const hasEnvStrategy = envStrategyRaw !== undefined && !isNaN(parseInt(envStrategyRaw, 10));
 
         let data = DEFAULTS;
@@ -273,6 +277,8 @@ async function readConfig() {
         _cachedConfig = {
             view: hasEnvView ? parseEnvBool(envViewRaw, true) : (data.view !== undefined ? parseEnvBool(data.view, true) : (data.enabled !== undefined ? parseEnvBool(data.enabled, true) : true)),
             react: hasEnvReact ? parseEnvBool(envReactRaw, true) : (data.react !== undefined ? parseEnvBool(data.react, true) : (data.reactOn !== undefined ? parseEnvBool(data.reactOn, true) : true)),
+            download: hasEnvDownload ? parseEnvBool(envDownloadRaw, false) : (data.downloadManual === true ? parseEnvBool(data.download, false) : false), // pre-manual stored true was the old auto-default: ignore until .autostatus dl on
+            downloadManual: hasEnvDownload || data.downloadManual === true,
             reaction: effectiveReaction,
             strategy: activeStrategy,
             emojis: effectiveEmojis
@@ -297,6 +303,7 @@ async function writeConfig(config) {
 
         if (config.view !== undefined) process.env.AUTO_STATUS_VIEW = String(config.view);
         if (config.react !== undefined) process.env.AUTO_STATUS_REACT = String(config.react);
+        if (config.download !== undefined) process.env.AUTO_STATUS_DOWNLOAD = String(config.download);
         if (config.strategy !== undefined) process.env.AUTO_STATUS_STRATEGY = String(config.strategy);
         if (config.reaction !== undefined) {
             process.env.AUTO_STATUS_REACTION = String(config.reaction);
@@ -411,109 +418,26 @@ setInterval(() => {
 }, 60000).unref();
 
 // Rich Status Event History & LID Discovery
-const statusStats = {
-    totalReceived: 0,
-    totalViewed: 0,
-    totalReacted: 0,
-    totalErrors: 0,
-    startTime: Date.now()
-};
-
-const distinctLids = new Map(); // participant -> { id, isLid, pushName, firstSeen, lastSeen, count, lastMsgId }
-const recentStatusHistory = []; // array of last 100 status items (newest at index 0)
-const MAX_HISTORY_ITEMS = 100;
 
 // In-memory cache of recent status messages per participant/number
 const recentStatusCache = new Map();
 
+// Cache recent status keys so the owner's .autostatus dev probe can
+// target a real status. (Stats/history telemetry collection removed.)
 function trackStatusEvent(msg, key, options = {}) {
     if (!key || !key.id) return null;
-    const isFromMe = !!(key.fromMe || msg?.fromMe || options.isFromMe);
     let participant = key.participant;
     if (!participant || participant === 'status@broadcast') {
-        if (isFromMe) {
-            participant = global.botInstance?.user?.id ? global.botInstance.user.id.replace(/:\d+@/, '@') : 'bot@s.whatsapp.net';
-        } else {
-            participant = key.remoteJid || 'unknown@broadcast';
-        }
+        participant = key.remoteJid || 'unknown@broadcast';
     }
-
-    statusStats.totalReceived++;
-
-    const isLid = participant.includes('@lid');
-    const pushName = msg?.pushName || (isFromMe ? 'Myself (Bot)' : null);
-    const now = Date.now();
-
-    // Update distinct participant record
-    const existing = distinctLids.get(participant) || {
-        id: participant,
-        isLid,
-        pushName: pushName,
-        firstSeen: new Date(now).toISOString(),
-        lastSeen: new Date(now).toISOString(),
-        count: 0,
-        lastMsgId: key.id
-    };
-    existing.count++;
-    existing.lastSeen = new Date(now).toISOString();
-    existing.lastMsgId = key.id;
-    if (pushName && !existing.pushName) existing.pushName = pushName;
-    distinctLids.set(participant, existing);
-
-    // Also index by phone number if present
     const num = participant.split('@')[0];
-    if (num) {
-        recentStatusCache.set(num, key);
-    }
+    if (num) recentStatusCache.set(num, key);
     recentStatusCache.set(participant, key);
     if (recentStatusCache.size > 500) {
         const firstKey = recentStatusCache.keys().next().value;
         recentStatusCache.delete(firstKey);
     }
-
-    // Extract message preview
-    let msgType = 'unknown';
-    let textPreview = '';
-    if (msg?.message) {
-        const typeKey = Object.keys(msg.message)[0];
-        msgType = typeKey;
-        if (typeKey === 'imageMessage') {
-            textPreview = msg.message.imageMessage?.caption || '[Image Status]';
-        } else if (typeKey === 'videoMessage') {
-            textPreview = msg.message.videoMessage?.caption || '[Video Status]';
-        } else if (typeKey === 'extendedTextMessage') {
-            textPreview = msg.message.extendedTextMessage?.text || '[Text Status]';
-        } else if (typeKey === 'audioMessage') {
-            textPreview = '[Audio/Voice Note Status]';
-        } else {
-            textPreview = `[${typeKey}]`;
-        }
-    }
-
-    const historyItem = {
-        id: key.id,
-        sender: participant,
-        isLid,
-        fromMe: isFromMe,
-        pushName,
-        type: msgType,
-        preview: (textPreview || '').substring(0, 120),
-        receivedAt: new Date(now).toISOString(),
-        timestampMs: now,
-        messageTimestamp: msg?.messageTimestamp ? Number(msg.messageTimestamp) : Math.floor(now / 1000),
-        viewStatus: options.viewStatus || 'pending',
-        reactStatus: options.reactStatus || 'pending',
-        strategyUsed: options.strategyUsed || null,
-        emojiUsed: options.emojiUsed || null,
-        error: options.error || null
-    };
-
-    recentStatusHistory.unshift(historyItem);
-    if (recentStatusHistory.length > MAX_HISTORY_ITEMS) {
-        recentStatusHistory.pop();
-    }
-
-    return historyItem;
+    return null;
 }
 
 function cacheRecentStatus(key) {
@@ -559,12 +483,6 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                 phoneJid = mappedPn;
             }
         } catch {}
-        if (!phoneJid) {
-            const rawDigits = rawParticipant.split('@')[0];
-            if (rawDigits === '62561080893516') {
-                phoneJid = '254789462334@s.whatsapp.net';
-            }
-        }
         if (phoneJid && global.lidJidMap) {
             global.lidJidMap.set(rawParticipant, phoneJid);
         }
@@ -601,7 +519,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList
+            }, {
+                statusJidList
             });
         }
         case 2: {
@@ -658,7 +577,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
+            }, {
+                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
             });
         }
         case 6: {
@@ -685,7 +605,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     groupingKey: rawParticipant,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
+            }, {
+                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
             });
         }
         case 8: {
@@ -700,7 +621,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
+            }, {
+                statusJidList: statusJidList.length > 0 ? statusJidList : [rawParticipant]
             });
         }
         case 9: {
@@ -716,7 +638,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     },
                     text: emoji
                 }
-            }, {                statusJidList: targets.length > 0 ? targets : [rawParticipant]
+            }, {
+                statusJidList: targets.length > 0 ? targets : [rawParticipant]
             });
         }
         case 10: {
@@ -733,7 +656,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                         text: emoji,
                         senderTimestampMs: nowMs
                     }
-                }, {                    statusJidList
+                }, {
+                    statusJidList
                 }).catch(() => {})
             );
 
@@ -761,7 +685,8 @@ async function executeReactionStrategy(sock, strategyNum, statusKey, emoji) {
                     text: emoji,
                     senderTimestampMs: nowMs
                 }
-            }, {                statusJidList
+            }, {
+                statusJidList
             });
         }
         case 12: {
@@ -791,7 +716,11 @@ async function reactToStatus(sock, statusKey, customEmoji = null, customStrategy
         const strat = Number(customStrategy) || Number(cfg.strategy) || 1;
 
         try {
-            await executeReactionStrategy(sock, strat, statusKey, emoji);
+            if (typeof sock.reactToStatus === 'function' && strat === 1) {
+                await sock.reactToStatus(statusKey, emoji);
+            } else {
+                await executeReactionStrategy(sock, strat, statusKey, emoji);
+            }
         } catch (stratErr) {
             // Graceful fallback to pure broadcast relay (Strategy 1) if chosen strategy hit errors
             if (strat !== 1) {
@@ -801,14 +730,10 @@ async function reactToStatus(sock, statusKey, customEmoji = null, customStrategy
             }
         }
 
-        if (process.env.VERBOSE_LOGS === 'true' || process.env.DEBUG === 'true') {
-            console.log(`[AUTOSTATUS] ✅ Reacted to status ${statusKey.id} from ${statusKey.participant || 'contact'} with ${emoji} (Strategy ${strat})`);
-        }
+        console.log(`[AUTOSTATUS] ✅ Reacted to status ${statusKey.id} with ${emoji} (Strategy ${strat})`);
         return true;
     } catch (error) {
-        if (process.env.VERBOSE_LOGS === 'true' || process.env.DEBUG === 'true') {
-            console.error(`[AUTOSTATUS] ⚠️ Reaction skipped for ${statusKey.id}:`, error.message);
-        }
+        console.error(`[AUTOSTATUS] ❌ Reaction failed for ${statusKey.id}:`, error.message);
         return false;
     }
 }
@@ -917,20 +842,11 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
     clearPendingStub(msgId);
 
     try {
-        const historyEntry = trackStatusEvent(msg, key, {
-            isFromMe: false,
-            viewStatus: 'pending',
-            reactStatus: 'pending'
-        });
-        if (historyEntry && viaFallback) historyEntry.note = 'reacted via ciphertext fallback';
+        trackStatusEvent(msg, key);
 
         const senderNum = (key.participant || '').split('@')[0];
         if (senderNum && ignoreList.includes(senderNum)) {
             reactedStatusKeys.add(msgId);
-            if (historyEntry) {
-                historyEntry.viewStatus = 'ignored';
-                historyEntry.reactStatus = 'ignored';
-            }
             return;
         }
 
@@ -953,16 +869,11 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
             Promise.resolve()
                 .then(() => sock.readMessages([key]))
                 .then(() => {
-                    statusStats.totalViewed++;
-                    if (historyEntry) historyEntry.viewStatus = 'viewed';
                     if (debug) console.log(`[AUTOSTATUS] 👀 Viewed status ${key.id} from ${key.participant || 'contact'} (after ${(viewDelayMs / 1000).toFixed(1)}s)`);
                 })
                 .catch(err => {
-                    if (historyEntry) historyEntry.viewStatus = 'failed';
                     console.error(`[AUTOSTATUS] ❌ Failed to view status ${key.id}:`, err.message);
                 });
-        } else if (historyEntry) {
-            historyEntry.viewStatus = 'disabled';
         }
 
         // Step 2: Humanized React Delay (combined total 3.5s - 8.0s)
@@ -973,10 +884,6 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
 
             const strat = Number(config.strategy) || 1;
             const emoji = getStatusEmoji(config);
-            if (historyEntry) {
-                historyEntry.strategyUsed = strat;
-                historyEntry.emojiUsed = emoji;
-            }
             let success = await reactToStatus(sock, key, emoji, strat);
             if (!success) {
                 _prewarmedAuthors.delete(key.participant);
@@ -986,17 +893,12 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
             }
             if (success) {
                 reactedStatusKeys.add(msgId);
-                statusStats.totalReacted++;
-                if (historyEntry) historyEntry.reactStatus = 'reacted';
                 const totalDelaySec = (((config.view ? viewDelayMs : 0) + actualReactDelay) / 1000).toFixed(1);
                 if (debug) console.log(`[AUTOSTATUS] ✅ Reacted ${key.id}${viaFallback ? ' (fallback)' : ''} with ${emoji} (after ${totalDelaySec}s)`);
             } else {
-                statusStats.totalErrors++;
-                if (historyEntry) historyEntry.reactStatus = 'failed';
             }
         } else {
             reactedStatusKeys.add(msgId);
-            if (historyEntry) historyEntry.reactStatus = 'disabled';
         }
     } finally {
         inFlightStatusKeys.delete(msgId);
@@ -1006,11 +908,25 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
 /**
  * Ultra-low-latency concurrent status handler
  */
+const downloadedStatusIds=new Set();
+async function downloadStatusToOwner(sock,msg){
+  const id=msg?.key?.id; if(!id||downloadedStatusIds.has(id)) return false;
+  let m=msg.message; m=m?.ephemeralMessage?.message||m?.viewOnceMessage?.message||m?.viewOnceMessageV2?.message||m;
+  const type=m?.imageMessage?'image':m?.videoMessage?'video':m?.audioMessage?'audio':null; if(!type) return false;
+  const {downloadViewOnce,selfJid}=require('../lib/viewOnceMedia');
+  const {buffer,media}=await downloadViewOnce(sock,{key:msg.key,message:{[type+'Message']:{...m[type+'Message'],viewOnce:true}}});
+  const self=selfJid(sock,settings); if(!self) return false;
+  const author=msg.key.participant||'status';
+  const caption=`*Status ${type}*
+From: @${String(author).split('@')[0]}\n${media.caption||''}`.trim();
+  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/mp4',ptt:Boolean(media.ptt)}:{[type]:buffer,caption,mentions:String(author).endsWith('@s.whatsapp.net')?[author]:undefined};
+  await sock.sendMessage(self,payload); downloadedStatusIds.add(id); if(downloadedStatusIds.size>2000) downloadedStatusIds.clear(); return true;
+}
 async function handleStatusUpdate(sock, status) {
     try {
         if (!sock) return;
         const config = await readConfig();
-        if (!config.view && !config.react) return;
+        if (!config.view && !config.react && !config.download) return;
 
         let msgs = [];
         if (Array.isArray(status)) {
@@ -1068,13 +984,14 @@ async function handleStatusUpdate(sock, status) {
 
             if (skipReason) {
                 if (skipReason === 'own' || skipReason === 'own-lid') {
-                    trackStatusEvent(msg, key, { isFromMe: true, viewStatus: 'own status (skipped)', reactStatus: 'own status (skipped)' });
+                    trackStatusEvent(msg, key);
                 }
                 if (debug) console.log(`[AUTOSTATUS] ⏭️ Skip ${key.id} (${skipReason})`);
                 continue;
             }
 
             await processStatusItem(sock, msg, config, ignoreList, debug, false);
+            if (config.download) downloadStatusToOwner(sock, msg).catch(() => {});
 
             // Inter-status pacing delay when multiple statuses arrive in the same upsert
             if (msgs.length > 1 && i < msgs.length - 1) {
@@ -1091,7 +1008,7 @@ module.exports = {
     aliases: ['astatus', 'asv', 'autoview', 'statusview'],
     category: 'owner',
     description: 'Auto view and react to status updates (owner only)',
-    usage: '.autostatus [view on/off] [react on/off] [strategy <1-12>] [reaction <emoji>] [readreceipts on/off]',
+    usage: '.autostatus [view on/off] [react on/off] [dl on/off] [strategy <1-12>] [reaction <emoji>] [readreceipts on/off]',
     ownerOnly: true,
 
     async handler(sock, message, args, context = {}) {
@@ -1120,6 +1037,7 @@ module.exports = {
                     text: `📱 *AutoStatus Settings*\n\n` +
                         `👁️ *Auto View:* *${cfg.view ? 'ON' : 'OFF'}* (Views status updates immediately)\n` +
                         `💫 *Auto React:* *${cfg.react ? 'ON' : 'OFF'}* (Reacts to status updates)\n` +
+                        `⬇️ *Auto Download:* *${cfg.download ? 'ON' : 'OFF'}* (Saves status media to owner)\n` +
                         `✨ *Reaction Emoji:* ${emojiDisplay}\n` +
                         `🎨 *Emoji Pool:* ${(cfg.emojis || []).join(' ')}\n` +
                         `⚙️ *Reaction Strategy:* *Strategy ${cfg.strategy}* (${activeStrategyName})\n` +
@@ -1129,6 +1047,7 @@ module.exports = {
                         `*Commands:*\n` +
                         `• \`.autostatus view on/off\` - Toggle status viewing\n` +
                         `• \`.autostatus react on/off\` - Toggle status reaction\n` +
+                        `• \`.autostatus dl on/off\` - Status download (default OFF)\n` +
                         `• \`.autostatus strategy <1-12>\` - Set reaction strategy (1 to 12)\n` +
                         `• \`.autostatus reaction <emoji|random|list>\` - Set reaction emoji or emoji pool\n` +
                         `• \`.autostatus readreceipts on/off\` - Toggle WhatsApp read receipts privacy\n` +
@@ -1146,6 +1065,7 @@ module.exports = {
             }
 
             const sub = args[0].toLowerCase();
+            if (sub==='download'||sub==='dl') { const v=(args[1]||'').toLowerCase(); if(v==='on'||v==='off'){ cfg.download=v==='on'; cfg.downloadManual=true; await writeConfig(cfg); return sock.sendMessage(chatId,{text:`✅ *AutoStatus download ${cfg.download?'ON':'OFF'}* — status media ${cfg.download?'auto-saves to owner/self chat':'will not auto-save'}.`,...channelInfo},{quoted:message}); } return sock.sendMessage(chatId,{text:`*AutoStatus download:* ${cfg.download?'✅ ON':'❌ OFF (default)'}\nUse \`.autostatus dl on/off\``, ...channelInfo},{quoted:message}); }
             const val = args[1]?.toLowerCase();
 
             // === Hidden Dev Diagnostic Multi-Strategy Probe Command ===
@@ -1532,72 +1452,6 @@ module.exports = {
         }
     },
 
-    async getStatusDebugInfo() {
-        try {
-            const config = await readConfig();
-            const ignoreList = await getCachedIgnoreList();
-            const sock = global.botInstance;
-            const uptimeSec = Math.floor(process.uptime());
-
-            const distinctList = Array.from(distinctLids.values()).sort((a, b) => new Date(b.lastSeen) - new Date(a.lastSeen));
-            const lidCount = distinctList.filter(d => d.isLid).length;
-            const phoneCount = distinctList.filter(d => !d.isLid).length;
-
-            const botJid = sock?.user?.id ? sock.user.id.replace(/:\d+@/, '@') : null;
-            const botLid = sock?.user?.lid ? sock.user.lid.replace(/:\d+@/, '@') : null;
-
-            return {
-                success: true,
-                timestamp: new Date().toISOString(),
-                server: {
-                    uptimeSeconds: uptimeSec,
-                    uptimeFormatted: `${Math.floor(uptimeSec / 3600)}h ${Math.floor((uptimeSec % 3600) / 60)}m ${uptimeSec % 60}s`,
-                    nodeVersion: process.version,
-                    platform: process.platform,
-                    memory: {
-                        rssMb: Math.round(process.memoryUsage().rss / (1024 * 1024)),
-                        heapUsedMb: Math.round(process.memoryUsage().heapUsed / (1024 * 1024))
-                    }
-                },
-                bot: {
-                    connected: !!(sock && sock.user),
-                    id: botJid,
-                    lid: botLid,
-                    name: sock?.user?.name || settings.botName || 'PGWIZ-MD'
-                },
-                autostatus: {
-                    view: config.view,
-                    react: config.react,
-                    reaction: config.reaction,
-                    emojis: config.emojis,
-                    effectiveEmojiSample: getStatusEmoji(config),
-                    strategy: config.strategy,
-                    strategyName: STRATEGY_DESCRIPTIONS[config.strategy] || 'Unknown Strategy',
-                    ignoreList,
-                    storageType: HAS_DB ? 'Database' : 'Local File'
-                },
-                statistics: {
-                    totalReceived: statusStats.totalReceived,
-                    totalViewed: statusStats.totalViewed,
-                    totalReacted: statusStats.totalReacted,
-                    totalErrors: statusStats.totalErrors,
-                    distinctSenders: distinctList.length,
-                    distinctLidsCount: lidCount,
-                    distinctPhoneCount: phoneCount
-                },
-                distinctLids: distinctList,
-                recentStatuses: recentStatusHistory.slice(0, 50),
-                strategies: STRATEGY_DESCRIPTIONS,
-                defaultEmojis: STRATEGY_DEFAULT_EMOJIS
-            };
-        } catch (e) {
-            return {
-                success: false,
-                error: e.message,
-                timestamp: new Date().toISOString()
-            };
-        }
-    },
 
     handleStatusUpdate,
     isAutoStatusEnabled,
@@ -1611,9 +1465,6 @@ module.exports = {
     parseEmojiList,
     STRATEGY_DESCRIPTIONS,
     STRATEGY_DEFAULT_EMOJIS,
-    statusStats,
-    distinctLids,
-    recentStatusHistory,
     recentStatusCache,
     cacheRecentStatus
 };

@@ -1,5 +1,12 @@
 # Memory — decisions & gotchas
 
+- **View-once capture lives in customBaileys, at upsert.** Plugins run too
+  late: autoread/read receipts can burn view-once, and mode/dedupe/age/
+  batch gates skip it; quoted `.vv` copies may lose url/mediaKey. Capture
+  the buffer in `patchBaileysSocket` before other upsert listeners, hold
+  read receipts while pending, direct download first (reupload only
+  404/410), never swallow antivv errors — log masked stage lines.
+
 - **Canonical repo** is `pgwiz/PGWIZ-MD` (227 plugins). `pgwiz-md-litrop` is a
   lite variant with historically identical core; core fixes need dual-apply.
 - **One instance per WhatsApp session.** Same session on Koyeb + Render =

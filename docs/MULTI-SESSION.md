@@ -84,7 +84,7 @@ Owner commands in WhatsApp (owner/sudo only):
 .sessions remove <id> [purge]       # purge also deletes its auth dir
 ```
 
-HTTP API (panel key required — `PANEL_PASSWORD` etc., same as `/api/panel/*`):
+HTTP API (env key required — `PANEL_PASSWORD`/`DEBUG_KEY`/etc.; no web panel):
 
 ```
 GET    /api/sessions                  structured status for all sessions
