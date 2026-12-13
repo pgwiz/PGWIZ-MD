@@ -10,14 +10,14 @@ test('viewonce normalize serialised keys + quoted context',()=>{
   const ctx=quotedContext({message:{imageMessage:{caption:'.vv',contextInfo:{stanzaId:'ABC',participant:'1@lid',quotedMessage:{viewOnceMessageV2:{message:{imageMessage:{viewOnce:true}}}}}}}});
   assert.equal(ctx.stanzaId,'ABC'); assert.equal(extract({message:ctx.quotedMessage}).type,'image');
 });
-test('viewonce download retries reupload then direct, caches buffer',async()=>{
+test('viewonce download direct first (no reupload), caches buffer',async()=>{
   const v=require('../lib/viewOnceMedia');
   let calls=0;
   const loader={downloadMediaMessage:async()=>{calls++; throw new Error('expired');},
     downloadContentFromMessage:async(media,type)=>{ assert.equal(type,'image'); assert.ok(Buffer.isBuffer(media.mediaKey)); return (async function*(){yield Buffer.from('img');})(); }};
   const msg={key:{remoteJid:'1@s.whatsapp.net',id:'VVTEST1'},message:{viewOnceMessageV2:{message:{imageMessage:{url:'https://x',mediaKey:Buffer.from('k'.repeat(32)).toString('base64')}}}}};
   const out=await v.downloadViewOnce({updateMediaMessage:async()=>{}},msg,{loader,retryDelayMs:1});
-  assert.equal(out.buffer.toString(),'img'); assert.equal(calls,1);
+  assert.equal(out.buffer.toString(),'img'); assert.equal(calls,0);
   const again=await v.downloadViewOnce({},msg,{loader:{}}); assert.equal(again.buffer.toString(),'img');
 });
 test('autostatus dl default off until manual',async()=>{
