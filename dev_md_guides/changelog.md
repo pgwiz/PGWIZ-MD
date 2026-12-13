@@ -1,5 +1,24 @@
 # Changelog (dev_md_guides)
 
+## muse/custom-baileys-viewonce — 2026-12-13
+
+View-once still failed/expired on fresh messages (incl. self-sent) after
+PRs #23–#25. Root causes: antivv failures swallowed (`.catch(()=>{})`),
+capture raced autoread/read receipts and ran after mode/dedupe/age/batch
+gates, `fromMe` skipped, download tried reupload-request before direct.
+Custom solution in `lib/customBaileys.js` viewOnce section (owner rule):
+`patchBaileysSocket` installs earliest `messages.upsert` +
+`messaging-history.set` capture (all sessions), unwraps
+V1/V2/V2Extension/ephemeral/deviceSent/documentWithCaption, immediate
+direct `downloadContentFromMessage`, reupload only on 404/410, bounded
+cache (100 entries/64MB/6h) keyed stanzaId+chat, `sock.captureViewOnce`/
+`sock.getViewOnceMedia` cache-first for antivv/`.vv`, read receipts held
+while capture pending (delivery receipts untouched), masked stage logs
+(`[VIEWONCE] stage=seen/downloaded/failed`, booleans only, no urls/keys).
+Antivv: no fromMe skip, in-flight dedupe, failures logged; index.js runs
+antivv for whole batch before gates. Autostatus DL stays default OFF
+(manual `.autostatus dl on`). Tests 97/97.
+
 ## muse/fix-viewonce-retrieve — 2026-12-13
 
 View-once `.vv` retrieve failure: quoted copies lose/serialise url+mediaKey

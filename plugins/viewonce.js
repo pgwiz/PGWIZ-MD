@@ -23,14 +23,19 @@ module.exports = {
       // Prefer the antivv-cached original (quoted copies often lose
       // url/mediaKey); otherwise reconstruct the quoted message key so
       // Baileys can reupload-request expired media.
-      const target = await resolveOriginal(sock, message, ctx, chatId);
+      // Cache-first: custom Baileys captured the buffer at upsert time.
+      let cached = null;
+      if (typeof sock.getViewOnceMedia === 'function') {
+        cached = await sock.getViewOnceMedia(ctx.stanzaId, chatId).catch(() => null);
+      }
+      const target = cached?.buffer?.length ? cached.message : await resolveOriginal(sock, message, ctx, chatId);
       if (!extract(target)) {
         await sock.sendMessage(chatId, {
           text: '❌ That reply is not a view-once image/video/audio. Reply to the original view-once and type .vv.'
         }, { quoted: message });
         return;
       }
-      const { buffer, media, type } = await downloadViewOnce(sock, target);
+      const { buffer, media, type } = cached?.buffer?.length ? cached : await downloadViewOnce(sock, target);
       const destination = isToOwner ? selfJid(sock, settings) : chatId;
       if (!destination) throw new Error('owner/self JID not configured');
       const caption = (isToOwner ? `Forwarded ViewOnce ${type.toUpperCase()}\n\n` : '') + (media.caption || '');

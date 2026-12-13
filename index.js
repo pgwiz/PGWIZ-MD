@@ -789,6 +789,16 @@ async function startPgwizDev() {
                 const normalMessages = (chatUpdate.messages || []).filter(m => m?.key?.remoteJid !== 'status@broadcast');
                 if (normalMessages.length === 0) return;
 
+                // Antivv for the WHOLE batch before mek/dedupe/BAE5/mode
+                // gates (capture itself already ran in customBaileys at
+                // upsert). Failures are logged, never swallowed.
+                for (const m of normalMessages) {
+                    try {
+                        require('./plugins/antivv').saveViewOnce(pgwizSocket, m)
+                            .catch(err => printLog('error', `Antivv Error: ${err.message}`));
+                    } catch (err) { printLog('error', `Antivv Error: ${err.message}`); }
+                }
+
                 const mek = normalMessages[0];
                 if (!mek?.message || !mek.key?.id) return;
 
@@ -802,8 +812,6 @@ async function startPgwizDev() {
 
                 if (mek.key.id.startsWith('BAE5') && mek.key.id.length === 16) return;
 
-                // Antivv before mode gates: private/self mode must not skip view-once saving
-                for (const m of normalMessages) { try { require('./plugins/antivv').saveViewOnce(pgwizSocket, m).catch(()=>{}); } catch {} }
                 const botMode = await store.getBotMode();
                 const isGroup = mek.key?.remoteJid?.endsWith('@g.us');
                 const senderJid = mek.key?.participant || mek.key?.remoteJid;
