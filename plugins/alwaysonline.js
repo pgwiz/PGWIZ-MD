@@ -20,7 +20,7 @@ async function isAlwaysOnlineEnabled() {
     } catch {}
     const envVal = process.env.ALWAYS_ONLINE || process.env.ALWAYS_ONLINE_PRESENCE;
     const isEn = (envVal !== undefined && String(envVal).trim() !== '') 
-        ? parseEnvBoolean(envVal, false) 
+        ? parseEnvBoolean(envVal, true) 
         : (settings.alwaysOnline ?? false);
     global.alwaysOnlineState = isEn;
     return isEn;
