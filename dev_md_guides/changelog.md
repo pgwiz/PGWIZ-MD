@@ -1,5 +1,14 @@
 # Changelog (dev_md_guides)
 
+## muse/upgrades-marketplace-voice-dashboard — 2026-12-13 (PR #7 merge prep)
+
+Merged current main (37 commits) into PR #7. Marketplace (`.market`,
+owner/sudo only, checksum-verified) and voice/image AI (`.transcribe`/
+`.describe`, free providers, key env only) are not in main and kept.
+Session health dashboard dropped: control/dashboard UI was removed at
+owner request (#21), status page + health only — mount, lib/multi/dashboard.js,
+its test and docs section removed. Tests 102/102.
+
 ## muse/custom-baileys-viewonce — 2026-12-13
 
 View-once still failed/expired on fresh messages (incl. self-sent) after

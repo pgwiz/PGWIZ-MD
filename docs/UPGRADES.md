@@ -1,4 +1,4 @@
-# Upgrades: marketplace, voice/image AI, session dashboard
+# Upgrades: marketplace, voice/image AI
 
 ## Plugin marketplace (`.market`, owner/sudo only)
 Catalogue: `pgwiz/litrop-plugins` `plugins-optional/` (212 plugins),
@@ -22,8 +22,7 @@ env-overridable via `MARKETPLACE_REPO` / `MARKETPLACE_BRANCH` /
 - Reply to an image: `.describe [question]`. Pollinations vision →
   AI Horde caption (anonymous, verified live 2026-12-12).
 
-## Session health dashboard
-`GET /dashboard/sessions` — authenticated (panel auth), polls
-`/dashboard/sessions/data` every 10s. Shows every multi-session number
-with state/reconnects; numbers masked (`***678`), no pairing codes or
-credentials ever rendered. Single-session mode shows the one session.
+
+> Session health dashboard from the original PR #7 was dropped 2026-12-13:
+> control/dashboard UI was removed from the bot at the owner's request (#21);
+> only the status page + health endpoints remain.

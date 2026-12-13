@@ -7,7 +7,6 @@ const path = require('path');
 
 const market = require('../lib/marketplace');
 const mediaAi = require('../lib/mediaAi');
-const { sessionRows } = require('../lib/multi/dashboard');
 
 function tmpPlugins() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pgwiz-market-'));
@@ -100,17 +99,3 @@ test('describe falls back to AI Horde caption', async () => {
   } finally { mediaAi._setFetch(null); }
 });
 
-test('dashboard rows mask numbers', () => {
-  const manager = { health: () => ({
-    mode: 'multi-session', healthy: true, status: 'OK',
-    counts: { total: 1, open: 1 }, maxSessions: 5, rssMb: 90,
-    sessions: [{
-      id: 'main', displayName: 'Main', state: 'open', connected: true,
-      enabled: true, pairingNumber: '254712345678',
-      reconnectAttempts: 2, lastOpenAt: '2026-12-12T00:00:00Z'
-    }]
-  }) };
-  const rows = sessionRows(manager);
-  assert.equal(rows.sessions[0].number, '***678');
-  assert.ok(!JSON.stringify(rows).includes('254712345678'));
-});
