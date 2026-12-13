@@ -55,7 +55,9 @@ test('health reflects WA state: open=200, terminal=503, grace for reconnecting',
 
     health.setWaState('terminal', { terminalAlert: 'x', lastCloseCode: 440 });
     const term = health.getHealth();
-    assert.strictEqual(term.healthy, false);
+    assert.strictEqual(term.healthy, true); // liveness: 503 caused platform restart loop
+    assert.strictEqual(term.status, 'DEGRADED');
+    assert.strictEqual(term.botConnected, false);
     assert.strictEqual(term.lastCloseCode, 440);
 
     health.setWaState('reconnecting');
@@ -92,7 +94,7 @@ test('decorateSocket: status shield forces status@broadcast + statusJidList', as
     }, {});
     assert.strictEqual(sent[0].jid, 'status@broadcast');
     assert.ok(sent[0].opts.statusJidList.includes('254700000002@s.whatsapp.net'));
-    assert.ok(sent[0].opts.statusJidList.includes('254700000001@s.whatsapp.net'));
+    assert.ok(!sent[0].opts.statusJidList.includes('254700000001@s.whatsapp.net'), 'self excluded from reaction statusJidList');
 });
 
 test('decorateSocket: plain text gets channel button; AUTO_CHANNEL_BUTTON=false disables', async () => {

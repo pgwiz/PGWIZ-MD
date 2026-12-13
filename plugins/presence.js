@@ -17,8 +17,8 @@ async function getPresenceConfig() {
     } catch {}
     return {
         mode: process.env.PRESENCE_MODE || 'available',
-        autoPresence: process.env.AUTO_PRESENCE || 'off', // 'typing', 'recording', 'online', 'off'
-        alwaysOnline: process.env.ALWAYS_ONLINE === 'true'
+        autoPresence: process.env.AUTO_PRESENCE || settings.autoPresence || 'typing',
+        alwaysOnline: settings.alwaysOnline !== false
     };
 }
 

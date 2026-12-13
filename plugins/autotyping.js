@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const store = require('../lib/lightweight_store');
+const settings = require('../settings');
 
 const MONGO_URL = process.env.MONGO_URL;
 const POSTGRES_URL = process.env.POSTGRES_URL;
@@ -13,14 +14,14 @@ const configPath = path.join(__dirname, '..', 'data', 'autotyping.json');
 async function initConfig() {
     if (HAS_DB) {
         const config = await store.getSetting('global', 'autotyping');
-        return config || { enabled: false };
+        return config || { enabled: settings.autoTyping !== false };
     } else {
         if (!fs.existsSync(configPath)) {
             const dataDir = path.dirname(configPath);
             if (!fs.existsSync(dataDir)) {
                 fs.mkdirSync(dataDir, { recursive: true });
             }
-            fs.writeFileSync(configPath, JSON.stringify({ enabled: false }, null, 2));
+            fs.writeFileSync(configPath, JSON.stringify({ enabled: settings.autoTyping !== false }, null, 2));
         }
         return JSON.parse(fs.readFileSync(configPath));
     }
@@ -63,11 +64,11 @@ async function handleAutotypingForMessage(sock, chatId, userMessage) {
     if (enabled) {
         try {
             await sock.presenceSubscribe(chatId);
-            await sock.sendPresenceUpdate('composing', chatId);
+            await sock.sendPresenceUpdate(settings.autoPresence==='recording'?'recording':'composing', chatId);
             const typingDelay = Math.max(3000, Math.min(8000, userMessage.length * 150));
             await new Promise(resolve => setTimeout(resolve, typingDelay));
             
-            await sock.sendPresenceUpdate('composing', chatId);
+            await sock.sendPresenceUpdate(settings.autoPresence==='recording'?'recording':'composing', chatId);
             await new Promise(resolve => setTimeout(resolve, 1500));
             await sock.sendPresenceUpdate('paused', chatId);
             
@@ -90,11 +91,11 @@ async function handleAutotypingForCommand(sock, chatId) {
     if (enabled) {
         try {
             await sock.presenceSubscribe(chatId);
-            await sock.sendPresenceUpdate('composing', chatId);
+            await sock.sendPresenceUpdate(settings.autoPresence==='recording'?'recording':'composing', chatId);
             const commandTypingDelay = 3000;
             await new Promise(resolve => setTimeout(resolve, commandTypingDelay));
             
-            await sock.sendPresenceUpdate('composing', chatId);
+            await sock.sendPresenceUpdate(settings.autoPresence==='recording'?'recording':'composing', chatId);
             await new Promise(resolve => setTimeout(resolve, 1500));
             await sock.sendPresenceUpdate('paused', chatId);
             
@@ -117,7 +118,7 @@ async function showTypingAfterCommand(sock, chatId) {
     if (enabled) {
         try {
             await sock.presenceSubscribe(chatId);
-            await sock.sendPresenceUpdate('composing', chatId);
+            await sock.sendPresenceUpdate(settings.autoPresence==='recording'?'recording':'composing', chatId);
             await new Promise(resolve => setTimeout(resolve, 1000));
             await sock.sendPresenceUpdate('paused', chatId);
             return true;

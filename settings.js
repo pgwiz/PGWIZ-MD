@@ -42,14 +42,22 @@
 const settings = {
   alwaysOnline: (() => {
     const v = process.env.ALWAYS_ONLINE || process.env.ALWAYS_ONLINE_PRESENCE;
-    if (v === undefined || v === null || String(v).trim() === '') return false;
-    return String(v).toLowerCase() === 'true' || String(v) === '1' || String(v).toLowerCase() === 'on';
+    if (v === undefined || v === null || String(v).trim() === '') return true;
+    return !['false','0','off','no'].includes(String(v).toLowerCase());
   })(),
+  antivv: !['false','0','off','no'].includes(String(process.env.ANTIVV ?? 'true').toLowerCase()),
+  antidelete: !['false','0','off','no'].includes(String(process.env.ANTIDELETE ?? 'true').toLowerCase()),
+  autoStatusDownload: ['true','1','on','yes'].includes(String(process.env.AUTO_STATUS_DOWNLOAD ?? 'false').toLowerCase()), // default OFF; manual .autostatus dl on
+  autoTyping: !['false','0','off','no'].includes(String(process.env.AUTO_TYPING ?? 'true').toLowerCase()),
+  autoPresence: (process.env.AUTO_PRESENCE || 'typing').toLowerCase(),
   prefixes: ['.', '!', '/', '#', '_'],
   packname: process.env.PACKNAME || process.env.PACK_NAME || process.env.BOT_NAME || "PGWIZ-MD",
   author: process.env.AUTHOR || process.env.PACK_AUTHOR || '‎pgwiz',
   timeZone: process.env.TZ || process.env.TIMEZONE || 'Africa/Nairobi',
   botName: process.env.BOT_NAME || process.env.BOTNAME || "PGWIZ-MD",
+  // Default bot image (menu + connection message). Override with
+  // DEFAULT_IMAGE env (path or URL); bundled file is 640px, ~43KB.
+  defaultImage: process.env.DEFAULT_IMAGE || require('path').join(__dirname, 'assets', 'default.jpg'),
   botOwner: process.env.BOT_OWNER || 'pgwiz',
   ownerNumber: (() => {
     const envOwners = process.env.OWNER_NUMBER || process.env.OWNER_NUMBERS || process.env.NUM_OWNER || process.env.OWNER || process.env.SUDO_USERS || '';

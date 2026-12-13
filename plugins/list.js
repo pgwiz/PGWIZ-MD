@@ -296,8 +296,8 @@ function renderNotFound({ botName, prefix, query, suggestion }) {
 }
 
 async function sendMenu(sock, chatId, text, channelInfo, message, botName) {
-  const imagePath = path.join(__dirname, '../assets/bot_image.jpg');
-  if (fs.existsSync(imagePath) && text.length <= 1024) {
+  const imagePath = settings.defaultImage || path.join(__dirname, '../assets/bot_image.jpg');
+  if ((/^https?:\/\//.test(imagePath) || fs.existsSync(imagePath)) && text.length <= 1024) {
     try {
       return await sock.sendMessage(chatId, {
         image: { url: imagePath },
