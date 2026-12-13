@@ -1,5 +1,16 @@
 # Changelog (dev_md_guides)
 
+## muse/fix-viewonce-retrieve — 2026-12-13
+
+View-once `.vv` retrieve failure: quoted copies lose/serialise url+mediaKey
+and direct download cannot reupload-request expired media. New shared
+`lib/viewOnceMedia.js`: antivv caches original message + buffer (bounded
+TTL), keys normalised from base64/BufferJSON, download via
+downloadMediaMessage+reuploadRequest then direct content, retries, LID-safe
+self JID, seen only after success. `.vv` finds contextInfo on any message
+type and prefers cached original. Autostatus download now default OFF
+(manual `.autostatus dl on/off`; pre-manual stored true ignored).
+
 ## muse/cleanup-logs-dashboard-telemetry — 2026-12-12
 
 Owner request: things work, strip the extras. Removed log endpoints

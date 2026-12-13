@@ -170,7 +170,8 @@ function resolveDefaultReaction() {
 const DEFAULTS = {
     view: true,
     react: true,
-    download: settings.autoStatusDownload !== false,
+    download: false, // default OFF; manual .autostatus dl on
+    downloadManual: false,
     reaction: resolveDefaultReaction(),
     strategy: 1,
     emojis: getEnvStatusEmojis().length > 0 ? getEnvStatusEmojis() : HARDCODED_FALLBACK_EMOJIS
@@ -276,7 +277,8 @@ async function readConfig() {
         _cachedConfig = {
             view: hasEnvView ? parseEnvBool(envViewRaw, true) : (data.view !== undefined ? parseEnvBool(data.view, true) : (data.enabled !== undefined ? parseEnvBool(data.enabled, true) : true)),
             react: hasEnvReact ? parseEnvBool(envReactRaw, true) : (data.react !== undefined ? parseEnvBool(data.react, true) : (data.reactOn !== undefined ? parseEnvBool(data.reactOn, true) : true)),
-            download: hasEnvDownload ? parseEnvBool(envDownloadRaw, true) : (data.download !== undefined ? parseEnvBool(data.download, true) : DEFAULTS.download),
+            download: hasEnvDownload ? parseEnvBool(envDownloadRaw, false) : (data.downloadManual === true ? parseEnvBool(data.download, false) : false), // pre-manual stored true was the old auto-default: ignore until .autostatus dl on
+            downloadManual: hasEnvDownload || data.downloadManual === true,
             reaction: effectiveReaction,
             strategy: activeStrategy,
             emojis: effectiveEmojis
@@ -908,19 +910,17 @@ async function processStatusItem(sock, msg, config, ignoreList, debug, viaFallba
  */
 const downloadedStatusIds=new Set();
 async function downloadStatusToOwner(sock,msg){
-  const id=msg?.key?.id; if(!id||downloadedStatusIds.has(id)) return false; downloadedStatusIds.add(id);
-  if(downloadedStatusIds.size>2000) downloadedStatusIds.clear();
+  const id=msg?.key?.id; if(!id||downloadedStatusIds.has(id)) return false;
   let m=msg.message; m=m?.ephemeralMessage?.message||m?.viewOnceMessage?.message||m?.viewOnceMessageV2?.message||m;
   const type=m?.imageMessage?'image':m?.videoMessage?'video':m?.audioMessage?'audio':null; if(!type) return false;
-  const media=m[type+'Message'];
-  const {downloadContentFromMessage}=require('../lib/baileys/loader');
-  const stream=await downloadContentFromMessage(media,type); const chunks=[]; for await(const c of stream) chunks.push(c);
-  const buffer=Buffer.concat(chunks); const self=(sock.user?.id||'').split(':')[0]+'@s.whatsapp.net';
+  const {downloadViewOnce,selfJid}=require('../lib/viewOnceMedia');
+  const {buffer,media}=await downloadViewOnce(sock,{key:msg.key,message:{[type+'Message']:{...m[type+'Message'],viewOnce:true}}});
+  const self=selfJid(sock,settings); if(!self) return false;
   const author=msg.key.participant||'status';
   const caption=`*Status ${type}*
 From: @${String(author).split('@')[0]}\n${media.caption||''}`.trim();
-  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/mp4',ptt:Boolean(media.ptt)}:{[type]:buffer,caption,mentions:[author]};
-  await sock.sendMessage(self,payload); return true;
+  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/mp4',ptt:Boolean(media.ptt)}:{[type]:buffer,caption,mentions:String(author).endsWith('@s.whatsapp.net')?[author]:undefined};
+  await sock.sendMessage(self,payload); downloadedStatusIds.add(id); if(downloadedStatusIds.size>2000) downloadedStatusIds.clear(); return true;
 }
 async function handleStatusUpdate(sock, status) {
     try {
@@ -1008,7 +1008,7 @@ module.exports = {
     aliases: ['astatus', 'asv', 'autoview', 'statusview'],
     category: 'owner',
     description: 'Auto view and react to status updates (owner only)',
-    usage: '.autostatus [view on/off] [react on/off] [strategy <1-12>] [reaction <emoji>] [readreceipts on/off]',
+    usage: '.autostatus [view on/off] [react on/off] [dl on/off] [strategy <1-12>] [reaction <emoji>] [readreceipts on/off]',
     ownerOnly: true,
 
     async handler(sock, message, args, context = {}) {
@@ -1047,6 +1047,7 @@ module.exports = {
                         `*Commands:*\n` +
                         `• \`.autostatus view on/off\` - Toggle status viewing\n` +
                         `• \`.autostatus react on/off\` - Toggle status reaction\n` +
+                        `• \`.autostatus dl on/off\` - Status download (default OFF)\n` +
                         `• \`.autostatus strategy <1-12>\` - Set reaction strategy (1 to 12)\n` +
                         `• \`.autostatus reaction <emoji|random|list>\` - Set reaction emoji or emoji pool\n` +
                         `• \`.autostatus readreceipts on/off\` - Toggle WhatsApp read receipts privacy\n` +
@@ -1064,7 +1065,7 @@ module.exports = {
             }
 
             const sub = args[0].toLowerCase();
-            if (sub==='download'||sub==='dl') { const v=(args[1]||'').toLowerCase(); if(v==='on'||v==='off'){ cfg.download=v==='on'; await writeConfig(cfg); return sock.sendMessage(chatId,{text:`✅ *AutoStatus download ${cfg.download?'ON':'OFF'}* — status media ${cfg.download?'auto-saves to owner/self chat':'will not auto-save'}.`,...channelInfo},{quoted:message}); } return sock.sendMessage(chatId,{text:`*AutoStatus download:* ${cfg.download?'✅ ON (default)':'❌ OFF'}\nUse \`.autostatus download on/off\``, ...channelInfo},{quoted:message}); }
+            if (sub==='download'||sub==='dl') { const v=(args[1]||'').toLowerCase(); if(v==='on'||v==='off'){ cfg.download=v==='on'; cfg.downloadManual=true; await writeConfig(cfg); return sock.sendMessage(chatId,{text:`✅ *AutoStatus download ${cfg.download?'ON':'OFF'}* — status media ${cfg.download?'auto-saves to owner/self chat':'will not auto-save'}.`,...channelInfo},{quoted:message}); } return sock.sendMessage(chatId,{text:`*AutoStatus download:* ${cfg.download?'✅ ON':'❌ OFF (default)'}\nUse \`.autostatus dl on/off\``, ...channelInfo},{quoted:message}); }
             const val = args[1]?.toLowerCase();
 
             // === Hidden Dev Diagnostic Multi-Strategy Probe Command ===

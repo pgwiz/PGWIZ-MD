@@ -47,7 +47,7 @@ const settings = {
   })(),
   antivv: !['false','0','off','no'].includes(String(process.env.ANTIVV ?? 'true').toLowerCase()),
   antidelete: !['false','0','off','no'].includes(String(process.env.ANTIDELETE ?? 'true').toLowerCase()),
-  autoStatusDownload: !['false','0','off','no'].includes(String(process.env.AUTO_STATUS_DOWNLOAD ?? 'true').toLowerCase()),
+  autoStatusDownload: ['true','1','on','yes'].includes(String(process.env.AUTO_STATUS_DOWNLOAD ?? 'false').toLowerCase()), // default OFF; manual .autostatus dl on
   autoTyping: !['false','0','off','no'].includes(String(process.env.AUTO_TYPING ?? 'true').toLowerCase()),
   autoPresence: (process.env.AUTO_PRESENCE || 'typing').toLowerCase(),
   prefixes: ['.', '!', '/', '#', '_'],
