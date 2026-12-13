@@ -1,33 +1,23 @@
 const store = require('../lib/lightweight_store');
 const settings = require('../settings');
 const seen = new Set();
+const { extract, cacheMessage, downloadViewOnce, selfJid } = require('../lib/viewOnceMedia');
 async function loadConfig(){ try{ const c=await store.getSetting('global','antivv'); if(c&&typeof c.enabled==='boolean') return c; }catch{} return {enabled: settings.antivv!==false}; }
 async function saveConfig(c){ try{ await store.saveSetting('global','antivv',c); }catch{} }
-function extract(message){
-  const m=message?.message||{};
-  const inner=m.viewOnceMessageV2?.message||m.viewOnceMessage?.message||m.viewOnceMessageV2Extension?.message||m.ephemeralMessage?.message?.viewOnceMessageV2?.message||m.ephemeralMessage?.message?.viewOnceMessage?.message;
-  const src=inner||m;
-  for(const [key,type] of [['imageMessage','image'],['videoMessage','video'],['audioMessage','audio']]){
-    const media=src[key];
-    if(media&&(inner||media.viewOnce)) return {media,type};
-  }
-  return null;
-}
 async function saveViewOnce(sock,message){
   if(!sock||!message?.key?.id||message.key.fromMe) return false;
-  const cfg=await loadConfig(); if(!cfg.enabled) return false;
   const found=extract(message); if(!found) return false;
-  const id=message.key.id; if(seen.has(id)) return false; seen.add(id);
-  if(seen.size>2000) seen.clear();
-  const {downloadContentFromMessage}=require('../lib/baileys/loader');
-  const stream=await downloadContentFromMessage(found.media,found.type);
-  const chunks=[]; for await(const c of stream) chunks.push(c);
-  const buffer=Buffer.concat(chunks);
-  const self=(sock.user?.id||'').split(':')[0]+'@s.whatsapp.net';
+  cacheMessage(message); // cache original even if antivv off, so .vv can retrieve it
+  const cfg=await loadConfig(); if(!cfg.enabled) return false;
+  const id=message.key.id; if(seen.has(id)) return false;
+  const {buffer,media,type}=await downloadViewOnce(sock,message);
+  const self=selfJid(sock,settings); if(!self) throw new Error('no self/owner JID');
   const sender=message.key.participant||message.key.remoteJid;
-  const caption=`*Anti-ViewOnce ${found.type}*\nFrom: @${String(sender).split('@')[0]}\n${found.media.caption||''}`.trim();
-  const payload=found.type==='audio'?{audio:buffer,mimetype:found.media.mimetype||'audio/ogg; codecs=opus',ptt:true}:{ [found.type]:buffer,caption,mentions:[sender] };
+  const caption=`*Anti-ViewOnce ${type}*\nFrom: @${String(sender).split('@')[0]}\n${media.caption||''}`.trim();
+  const payload=type==='audio'?{audio:buffer,mimetype:media.mimetype||'audio/ogg; codecs=opus',ptt:true}:{ [type]:buffer,caption,...(String(sender).endsWith('@s.whatsapp.net')?{mentions:[sender]}:{}) };
   await sock.sendMessage(self,payload);
+  seen.add(id); // only after success, so failures can retry
+  if(seen.size>2000) seen.clear();
   return true;
 }
 module.exports={command:'antivv',aliases:['antiviewonce','savevv'],category:'owner',description:'Auto-save view-once media to owner chat (on by default)',usage:'.antivv <on|off|status>',ownerOnly:true,
