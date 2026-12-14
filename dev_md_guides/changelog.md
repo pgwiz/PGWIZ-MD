@@ -1,5 +1,17 @@
 # Changelog (dev_md_guides)
 
+## muse/antidelete-report-content — 2026-12-14
+
+Antidelete report deduped (one From line, Deleted-by only when different,
+no raw LID as number); LID resolved to phone via alt fields/alias table/
+group participants/lidMapping (`resolvePnJid` in lib/customBaileys.js,
+alias file path fixed to repo data/). Deleted text quoted; image/video/
+document attached with report as caption, audio/sticker follow report;
+document/contact/location/poll/reaction and ephemeral/document-caption
+wrappers captured; media download failure keeps caption record; view-once
+file kept for later deletion; Africa/Nairobi time; owner via resolveSelfJids.
+Tests 114/114.
+
 ## muse/autostatus-audit — 2026-12-13 (PR #9 merge prep)
 
 Ported PR #9's still-unique fixes onto current main (dev-probe removal and
