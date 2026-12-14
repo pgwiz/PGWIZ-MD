@@ -208,6 +208,26 @@ async function resolveIdentity(sock, jid, altJids, participants, name) {
         const { resolvePnJid } = require('../lib/customBaileys').identity;
         pnJid = pnJid || await resolvePnJid(sock, jid, { altJids, participants });
     } catch {}
+    if (!pnJid) {
+        // Fallbacks if the custom Baileys layer cannot load: group
+        // participant pairing, then the socket's own LID mapping.
+        const forms = [jid, ...(altJids || [])].filter(Boolean).map((j) => String(j).replace(/:\d+@/, '@'));
+        for (const part of participants || []) {
+            const linked = [part.id, part.lid, part.phoneNumber].filter(Boolean).map((j) => String(j).replace(/:\d+@/, '@'));
+            if (forms.some((f) => linked.includes(f))) {
+                pnJid = linked.find((j) => j.endsWith('@s.whatsapp.net')) || null;
+                if (pnJid) break;
+            }
+        }
+        const lid = forms.find((j) => j.endsWith('@lid'));
+        const mapping = sock?.signalRepository?.lidMapping;
+        if (!pnJid && lid && typeof mapping?.getPNForLID === 'function') {
+            try {
+                const mapped = await mapping.getPNForLID(lid);
+                if (mapped && String(mapped).includes('@')) pnJid = String(mapped).replace(/:\d+@/, '@');
+            } catch {}
+        }
+    }
     return { jid, pnJid, name: name || '', label: identityLabel({ name, pnJid, jid }) };
 }
 
